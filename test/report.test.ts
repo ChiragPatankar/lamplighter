@@ -11,6 +11,8 @@ import {
   headline,
   type NightEvent,
   parseEvents,
+  parseRemoteName,
+  repoIdentity,
   subline,
 } from '../src/report.ts';
 import type { Ledger } from '../src/state.ts';
@@ -19,6 +21,37 @@ import { at, sampleInputs } from './report-fixtures.ts';
 test('parseEvents keeps whole events and skips a torn last line', () => {
   const events: NightEvent[] = parseEvents('{"at":"2026-12-19T00:00:00Z","agent":"crew","event":"resume"}\n\nnot json\n{"event":"x"}\n{"at": "2026');
   assert.deepEqual(events, [{ at: '2026-12-19T00:00:00Z', agent: 'crew', event: 'resume' }]);
+});
+
+test('parseRemoteName reads owner/name from https and ssh remotes', () => {
+  for (const url of [
+    'https://github.com/ramda/ramda.git',
+    'https://github.com/ramda/ramda',
+    'https://github.com/ramda/ramda/',
+    'https://user:token@github.com/ramda/ramda.git',
+    'git@github.com:ramda/ramda.git',
+    'git@github.com:ramda/ramda',
+    'ssh://git@github.com/ramda/ramda.git',
+    'ssh://git@github.com:22/ramda/ramda.git',
+    'git://github.com/ramda/ramda.git\n',
+  ]) {
+    assert.equal(parseRemoteName(url), 'ramda/ramda', url);
+  }
+  assert.equal(parseRemoteName('https://gitlab.com/group/sub/my-repo.js.git'), 'sub/my-repo.js');
+  for (const url of ['', '   ', 'https://github.com/', 'git@github.com:ramda', '/srv/git/ramda.git', '../ramda']) {
+    assert.equal(parseRemoteName(url), undefined, url);
+  }
+});
+
+test('repoIdentity names the repo by its remote, else its folder, and never gives an absolute path', () => {
+  assert.deepEqual(repoIdentity('/Users/someone/night shift/ramda', 'git@github.com:ramda/ramda.git', '/Users/someone/night shift/lamplighter'), {
+    name: 'ramda/ramda',
+    location: '../ramda',
+  });
+  assert.deepEqual(repoIdentity('/Users/someone/night shift/ramda/', undefined), { name: 'ramda', location: 'ramda' });
+  assert.deepEqual(repoIdentity('/srv/ramda', 'not a remote', '/srv/ramda'), { name: 'ramda', location: 'ramda' });
+  assert.deepEqual(repoIdentity('C:\\work\\ramda', undefined), { name: 'ramda', location: 'ramda' });
+  assert.deepEqual(repoIdentity('../ramda', 'https://github.com/ramda/ramda'), { name: 'ramda/ramda', location: '../ramda' });
 });
 
 test('the report counts the night from the ledger, events and lessons', () => {

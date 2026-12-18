@@ -34,9 +34,9 @@ function round(value: number): string {
 // --- The city ---
 
 export const CITY_WIDTH = 1440;
-export const CITY_HEIGHT = 420;
-const CITY_TOP = 132;
-const CITY_BOTTOM = 412;
+export const CITY_HEIGHT = 540;
+const CITY_TOP = 140;
+const CITY_BOTTOM = 532;
 const MARGIN_X = 36;
 const MIN_SLOT = 11;
 const MAX_SLOT = 46;
@@ -128,7 +128,7 @@ export function layoutCity(districts: readonly District[]): CityLayout {
   const rowCount = Math.max(1, Math.min(MAX_ROWS, Math.ceil((all.length * MIN_SLOT) / usable)));
   const split = rows(all, Math.ceil(all.length / rowCount));
   const rowSpacing = (CITY_BOTTOM - CITY_TOP) / Math.max(1, split.length);
-  const maxHeight = Math.min(rowSpacing - STREET_SPACE, 210);
+  const maxHeight = Math.min(rowSpacing - STREET_SPACE, 300);
   const minHeight = Math.max(10, maxHeight * 0.16);
   const files = districts.flatMap((district) => district.files);
   const minLines = Math.min(...files.map((file) => file.lines));
@@ -392,7 +392,7 @@ function heldTable(model: ReportModel): string {
     return '<p class="calm">Nothing held. Every lamp the crew reached is lit.</p>';
   }
   const rows = model.held.map((file) => {
-    const hint = file.commit ? `commit ${file.commit.slice(0, 7)}` : `unchanged in ${model.targetRepo}`;
+    const hint = file.commit ? `commit ${file.commit.slice(0, 7)}` : `unchanged in ${model.repoLocation}`;
     return [
       '<tr>',
       `<td><code>${esc(file.path)}</code></td>`,
@@ -445,7 +445,7 @@ html{background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 code{font:0.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd5ea}
 .hero{background:#070b1a;border-bottom:1px solid var(--line)}
-.city{display:block;width:100%;height:auto;max-height:520px}
+.city{display:block;width:100%;height:auto;max-height:680px}
 .stars circle{fill:#dfe6ff;opacity:.75}
 .stars .twinkle{animation:twinkle 4s ease-in-out infinite alternate}
 .body{fill:#0f1631;stroke:#222d55;stroke-width:.6}
@@ -453,7 +453,7 @@ code{font:0.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd5
 .street{stroke:#2a3563;stroke-width:1.2}
 .district{fill:#aab3d6;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
 .district tspan{fill:#6f7aa3;letter-spacing:.04em;text-transform:none}
-.wins{fill:#1c2442;transition:fill .35s ease}
+.wins{fill:#1c2442}
 .st-lit .wins{fill:#ffb547;filter:url(#glow)}
 .st-held .wins{fill:#ff5a4e}
 .st-in_progress .wins{fill:#f6e7c1;animation:flicker 1.6s steps(2,jump-none) infinite}
@@ -477,7 +477,7 @@ main{max-width:1100px;margin:0 auto;padding:40px 28px 24px}
 .eyebrow{margin:0 0 10px;color:var(--amber);font-size:13px;letter-spacing:.2em;text-transform:uppercase}
 h1{margin:0;font-size:clamp(30px,4.4vw,54px);line-height:1.12;font-weight:650;letter-spacing:-.015em}
 .sub{margin:14px 0 0;color:var(--muted);font-size:18px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:40px 0 16px}
+.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin:40px 0 16px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
 .tile .value{font-size:34px;font-weight:650;line-height:1.1;color:var(--amber);font-variant-numeric:tabular-nums}
 .tile:nth-child(2) .value{color:var(--red)}
@@ -520,11 +520,17 @@ tr:last-child td{border-bottom:0}
 .incident-restart span,.incident-interrupted span{color:#ffd0a8}
 footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
 footer p{margin:4px 0}
+@media (max-width:1040px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px}.replay input{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
-@media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}.wins{transition:none}}
+@media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}}
 `;
 
-/** Replays the night: windows light up in the order and at the (compressed) times the files were finished. */
+/**
+ * Replays the night: windows light up in the order and at the (compressed) times the files were finished.
+ * A building's class changes only when its status does, and windows switch without a transition, so a lit
+ * window is the same full amber mid-replay as at the end; only buildings in progress flicker.
+ */
 const SCRIPT = `
 (() => {
   const city = document.getElementById('city');
@@ -553,11 +559,15 @@ const SCRIPT = `
     if (t >= begin && building.dataset.status !== 'pending') return 'in_progress';
     return 'pending';
   };
+  const shown = new Map(buildings.map((building) => [building, building.dataset.status]));
   const show = (t, final) => {
     let lit = 0;
     for (const building of buildings) {
       const status = final ? building.dataset.status : statusAt(building, t);
-      building.setAttribute('class', 'bldg st-' + status);
+      if (shown.get(building) !== status) {
+        shown.set(building, status);
+        building.setAttribute('class', 'bldg st-' + status);
+      }
       if (status === 'lit') lit += 1;
     }
     clock.textContent = clockAt(final ? span : t);
@@ -610,7 +620,7 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     replayControls(model, offset),
     '</header>',
     '<main>',
-    `<p class="eyebrow">The Morning Ledger · ${esc(model.targetRepo)}</p>`,
+    `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
     `<h1>${esc(headline(model))}</h1>`,
     `<p class="sub">${esc(subline(model))}</p>`,
     statTilesHtml(model),

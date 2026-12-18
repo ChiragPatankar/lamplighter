@@ -68,7 +68,7 @@ function held(model: ReportModel): string[] {
       code(file.path),
       String(file.attempts),
       `**${md(file.check)}** ${md(file.detail)}`,
-      file.commit ? `commit ${code(file.commit.slice(0, 7))}` : `unchanged in ${code(model.targetRepo)}`,
+      file.commit ? `commit ${code(file.commit.slice(0, 7))}` : `unchanged in ${code(model.repoLocation)}`,
     ]),
     ['---', '---:', '---', '---'],
   );
@@ -99,7 +99,7 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
   return [
     `# ${md(headline(model))}`,
     '',
-    `_The Morning Ledger for ${code(model.targetRepo)}_ · ${md(subline(model))}`,
+    `_The Morning Ledger for ${code(model.repoName)}_ · ${md(subline(model))}`,
     '',
     '```text',
     progressBar(model.counts.lit, model.total),

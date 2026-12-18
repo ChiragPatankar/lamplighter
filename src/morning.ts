@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execCommand } from './exec.ts';
 import { toTsPath } from './git.ts';
 import { type LearnedLesson, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { EVENTS_FILE, type NightLog } from './log.ts';
-import { buildReport, countLines, parseEvents, type ReportInputs, type ReportModel } from './report.ts';
+import { buildReport, countLines, parseEvents, type RepoIdentity, repoIdentity, type ReportInputs, type ReportModel } from './report.ts';
 import { renderHtml } from './render-html.ts';
 import { renderMarkdown } from './render-md.ts';
 import { type Ledger, loadLedger } from './state.ts';
@@ -47,10 +48,26 @@ async function readLessons(stateDir: string): Promise<LearnedLesson[]> {
   return existsSync(path) ? new LessonBook(path).list() : [];
 }
 
+/** The repo's origin remote URL; undefined when there is none or git cannot say. */
+async function originUrl(repo: string): Promise<string | undefined> {
+  try {
+    const result = await execCommand('git', ['remote', 'get-url', 'origin'], repo, { timeoutMs: 10_000 });
+    return result.exitCode === 0 ? result.stdout.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** How the report names the target repo: "owner/name" from its origin remote, else its folder's name. */
+export async function loadRepoIdentity(targetRepo: string, cwd = process.cwd()): Promise<RepoIdentity> {
+  return repoIdentity(targetRepo, await originUrl(targetRepo), cwd);
+}
+
 /** Everything the report needs, read from the state dir, the runs dir and the target repo. */
 export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir: string, now: Date): Promise<ReportInputs> {
   const lines = Object.fromEntries(ledger.files.map((file) => [file.path, fileLines(ledger.run.targetRepo, file.path)]));
-  return { ledger, events: parseEvents(readEvents(runsDir)), lessons: await readLessons(stateDir), lines, now };
+  const repo = await loadRepoIdentity(ledger.run.targetRepo);
+  return { ledger, events: parseEvents(readEvents(runsDir)), lessons: await readLessons(stateDir), lines, now, repo };
 }
 
 /** Atomic write, so a page being served is never half written. */

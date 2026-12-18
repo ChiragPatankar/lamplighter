@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildReport, type ReportFile } from '../src/report.ts';
+import { buildReport, type ReportFile, repoIdentity } from '../src/report.ts';
 import { CITY_HEIGHT, CITY_WIDTH, escapeHtml, layoutCity, renderCurve, renderHtml } from '../src/render-html.ts';
 import { escapeMarkdown, progressBar, renderMarkdown } from '../src/render-md.ts';
 import type { FileStatus } from '../src/state.ts';
@@ -87,6 +87,49 @@ test('the page tells the night: headline, tiles, held files, lessons and log', (
   assert.ok(html.includes('Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon.'));
 });
 
+test('neither page names the repo by its absolute path, only by its name and a relative location', () => {
+  const absolute = '/Users/someone/Desktop/night shift/ramda';
+  const ledger = sampleLedger();
+  ledger.run.targetRepo = absolute;
+  const withRemote = buildReport(sampleInputs({ ledger, repo: repoIdentity(absolute, 'git@github.com:ramda/ramda.git', '/Users/someone/Desktop/night shift/lamplighter') }));
+  const withoutRemote = buildReport(sampleInputs({ ledger }));
+
+  for (const model of [withRemote, withoutRemote]) {
+    for (const output of [renderHtml(model), renderMarkdown(model)]) {
+      assert.equal(output.includes('/Users/'), false);
+      assert.equal(output.includes('night shift'), false);
+      assert.equal(output.toLowerCase().includes(absolute.toLowerCase()), false);
+    }
+  }
+  const html = renderHtml(withRemote);
+  assert.ok(html.includes('<p class="eyebrow">The Morning Ledger · ramda/ramda</p>'));
+  assert.ok(html.includes('<span class="hint">unchanged in ../ramda</span>'));
+  assert.ok(renderMarkdown(withRemote).includes('_The Morning Ledger for `ramda/ramda`_'));
+  assert.ok(renderHtml(withoutRemote).includes('<p class="eyebrow">The Morning Ledger · ramda</p>'));
+  assert.ok(renderMarkdown(withoutRemote).includes('unchanged in `ramda`'));
+});
+
+test('the six stat tiles sit in a grid of 6, 3 or 2 columns, never 5 and 1', () => {
+  const html = renderHtml(buildReport(sampleInputs()));
+
+  assert.equal(count(html, '<div class="tile">'), 6);
+  assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
+  assert.match(html, /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  assert.equal(html.includes('auto-fit'), false);
+});
+
+test('during the replay lit windows switch straight to full amber, and only work in progress flickers', () => {
+  const html = renderHtml(buildReport(sampleInputs()));
+
+  assert.equal(/transition:fill/.test(html), false);
+  assert.match(html, /\.wins\{fill:#1c2442\}/);
+  assert.equal(count(html, 'animation:flicker'), 1);
+  assert.match(html, /\.st-in_progress \.wins\{[^}]*animation:flicker/);
+  // The script rewrites a building's class only when its status changes.
+  assert.match(html, /if \(shown\.get\(building\) !== status\) \{\s*shown\.set\(building, status\);\s*building\.setAttribute\('class'/);
+});
+
 test('a night with nothing held says so', () => {
   const ledger = sampleLedger();
   ledger.files = ledger.files.filter((file) => file.status !== 'held');
@@ -132,6 +175,12 @@ test('a big city fits the map, every building on its street', () => {
   }
   const tallest = layout.buildings.reduce((best, placed) => (placed.height > best.height ? placed : best));
   assert.equal(tallest.file.lines, Math.max(...files.map((file) => file.lines)));
+  // Three stepped streets, with the biggest files standing tall enough to read as towers.
+  assert.equal(layout.streets.length, 3);
+  assert.ok(CITY_HEIGHT >= 520 && CITY_HEIGHT <= 560);
+  assert.ok(tallest.height >= 100, `tallest is ${tallest.height}px`);
+  const shortest = layout.buildings.reduce((best, placed) => (placed.height < best.height ? placed : best));
+  assert.ok(shortest.height < tallest.height / 3);
 });
 
 test('the Markdown ledger has the headline, a progress bar and the same sections', () => {

@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
 import type { LearnedLesson } from './lessons.ts';
 import { type CurvePoint, type FileStatus, type Ledger, type LedgerFile, learningCurve, type StatusCounts, summarize } from './state.ts';
 
@@ -19,6 +19,16 @@ export interface ReportInputs {
   lines: Readonly<Record<string, number>>;
   /** When the report is written. */
   now: Date;
+  /** How the report names the target repo; derived from the ledger's path when absent. */
+  repo?: RepoIdentity;
+}
+
+/** The target repo as a public page may name it: never an absolute path. */
+export interface RepoIdentity {
+  /** e.g. "ramda/ramda" from the origin remote, or the folder's name. */
+  name: string;
+  /** Where the repo is, relative to Lamplighter, e.g. "../ramda"; the name when no relative path exists. */
+  location: string;
 }
 
 export interface ReportFile {
@@ -90,7 +100,10 @@ export interface TirionUsage {
 
 export interface ReportModel {
   runId: string;
-  targetRepo: string;
+  /** The repo's public name, e.g. "ramda/ramda". */
+  repoName: string;
+  /** Where the repo is, relative, e.g. "../ramda"; never absolute. */
+  repoLocation: string;
   generatedAt: string;
   night: { start: string; end: string; durationMs: number };
   total: number;
@@ -343,6 +356,52 @@ export function tirionUsage(events: readonly NightEvent[]): TirionUsage {
   };
 }
 
+/** "owner/name" from a git remote URL (https, ssh or scp-style, with or without .git); undefined when none fits. */
+export function parseRemoteName(url: string): string | undefined {
+  const trimmed = url.trim().replace(/\/+$/, '').replace(/\.git$/, '');
+  if (trimmed === '') {
+    return undefined;
+  }
+  // scp-style "git@host:owner/name" has no scheme; everything else is a URL with a path.
+  const scp = /^(?:[^@/\s]+@)?[^:/\s]+:(?!\/\/)(.+)$/.exec(trimmed);
+  let path: string;
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    path = scp[1];
+  } else {
+    try {
+      path = new URL(trimmed).pathname;
+    } catch {
+      return undefined;
+    }
+  }
+  const parts = path.split('/').filter((part) => part !== '');
+  if (parts.length < 2) {
+    return undefined;
+  }
+  const name = parts.slice(-2).join('/');
+  return /^[\w.-]+\/[\w.-]+$/.test(name) ? name : undefined;
+}
+
+function folderName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, '');
+  return (win32.isAbsolute(trimmed) && !isAbsolute(trimmed) ? win32.basename(trimmed) : basename(trimmed)) || 'the repo';
+}
+
+/**
+ * How the page names the target repo: its origin remote as "owner/name", else its folder's name; and where it is,
+ * relative to `cwd`. An absolute path is never returned, as the page is meant to be shared.
+ */
+export function repoIdentity(targetRepo: string, remoteUrl: string | undefined, cwd?: string): RepoIdentity {
+  const name = (remoteUrl && parseRemoteName(remoteUrl)) || folderName(targetRepo);
+  const absolute = isAbsolute(targetRepo) || win32.isAbsolute(targetRepo);
+  if (!absolute) {
+    return { name, location: targetRepo };
+  }
+  const fromCwd = cwd === undefined ? '' : relative(cwd, targetRepo);
+  const usable = fromCwd !== '' && !isAbsolute(fromCwd) && !win32.isAbsolute(fromCwd);
+  return { name, location: usable ? fromCwd : name };
+}
+
 /** The night runs from the ledger's start, or an earlier event, to the latest event or finished file. */
 function nightSpan(ledger: Ledger, events: readonly NightEvent[]): { start: number; end: number } {
   const times = [
@@ -356,12 +415,14 @@ function nightSpan(ledger: Ledger, events: readonly NightEvent[]): { start: numb
 }
 
 /** The Morning Ledger's content, from the ledger, the events and the lessons. */
-export function buildReport({ ledger, events, lessons, lines, now }: ReportInputs): ReportModel {
+export function buildReport({ ledger, events, lessons, lines, now, repo }: ReportInputs): ReportModel {
   const { start, end } = nightSpan(ledger, events);
   const files = ledger.files.map((file) => reportFile(file, start, lines));
+  const identity = repo ?? repoIdentity(ledger.run.targetRepo, undefined);
   return {
     runId: ledger.run.id,
-    targetRepo: ledger.run.targetRepo,
+    repoName: identity.name,
+    repoLocation: identity.location,
     generatedAt: now.toISOString(),
     night: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), durationMs: end - start },
     total: ledger.files.length,
