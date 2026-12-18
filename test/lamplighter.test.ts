@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTask, parseTirionRun, TIRION_PROMPT, tirionArgs } from '../src/lamplighter.ts';
+import { buildTask, identityEnv, parseTirionRun, TIRION_PROMPT, tirionArgs } from '../src/lamplighter.ts';
 
 const task = { path: 'source/adjust.js', typecheck: 'npm run typecheck', test: 'npm test' };
 
-function report(finalText: string, usage: Record<string, number> = { input_tokens: 1200, output_tokens: 300 }): string {
+function report(finalText: string, usage: Record<string, unknown> = { input_tokens: 1200, output_tokens: 300 }): string {
   return JSON.stringify({ outcome: { status: 'completed' }, final_text: finalText, usage });
 }
 
@@ -53,6 +53,44 @@ test('prefers total_tokens and finds the report after other output', () => {
   assert.deepEqual(parseTirionRun({ exitCode: 0, stdout, stderr: '' }, 1), { outcome: 'done', tokens: 99, durationMs: 1 });
 });
 
+test('reads session token usage from the result-json', () => {
+  const usage = {
+    session: { input_tokens: 17006, output_tokens: 9, cached_input_tokens: 16000 },
+    turn: { input_tokens: 500, output_tokens: 3, cached_input_tokens: 0 },
+  };
+  assert.deepEqual(parseTirionRun({ exitCode: 0, stdout: report('DONE', usage), stderr: '' }, 1), {
+    outcome: 'done',
+    tokens: 17015,
+    durationMs: 1,
+  });
+});
+
+test('accepts DONE with markdown, punctuation or any case', () => {
+  for (const line of ['**DONE**', 'DONE.', 'Done', '`done`!', '_Done_.']) {
+    const result = parseTirionRun({ exitCode: 0, stdout: report(`All checks pass.\n${line}`), stderr: '' }, 1);
+    assert.equal(result.outcome, 'done', line);
+  }
+});
+
+test('accepts GIVE_UP with markdown, punctuation or any case', () => {
+  const cases: Array<[string, string]> = [
+    ['**GIVE_UP**: curry types need a helper file.', 'curry types need a helper file'],
+    ['give_up: needs a helper', 'needs a helper'],
+    ['`GIVE_UP`', 'no reason given'],
+    ['Give up: too tangled', 'too tangled'],
+  ];
+  for (const [line, reason] of cases) {
+    const result = parseTirionRun({ exitCode: 0, stdout: report(`Tried.\n${line}`), stderr: '' }, 1);
+    assert.equal(result.outcome, 'gave_up', line);
+    assert.equal(result.reason, reason, line);
+  }
+});
+
+test('a completed run without a verdict line counts as done for the Inspector to judge', () => {
+  const result = parseTirionRun({ exitCode: 0, stdout: report('I changed the file.'), stderr: '' }, 10);
+  assert.deepEqual(result, { outcome: 'done', tokens: 1500, durationMs: 10 });
+});
+
 test('parses a give-up with its reason', () => {
   const result = parseTirionRun({ exitCode: 0, stdout: report('Tried twice.\nGIVE_UP: curry types need a helper file'), stderr: '' }, 10);
   assert.equal(result.outcome, 'gave_up');
@@ -71,10 +109,29 @@ test('rate and usage limits mean the provider is unavailable, not that the file 
   assert.equal(inFinalText.outcome, 'provider_unavailable');
 });
 
+test('a missing Claude plan or provider means the provider is unavailable', () => {
+  const noPlan = parseTirionRun({ exitCode: 1, stdout: '', stderr: 'error: This Claude plan is unavailable' }, 10);
+  const noProvider = parseTirionRun({ exitCode: 2, stdout: report('No provider is configured.'), stderr: '' }, 10);
+  assert.equal(noPlan.outcome, 'provider_unavailable');
+  assert.equal(noProvider.outcome, 'provider_unavailable');
+});
+
+test('identityEnv passes only the set user identity variables', () => {
+  const env = identityEnv({ USER: 'chirag', LOGNAME: 'chirag', SHELL: '', ANTHROPIC_API_KEY: 'secret', PATH: '/bin' });
+  assert.deepEqual(env, { USER: 'chirag', LOGNAME: 'chirag' });
+});
+
 test('anything else is an error with a reason', () => {
-  const noVerdict = parseTirionRun({ exitCode: 0, stdout: report('I changed the file.'), stderr: '' }, 10);
-  assert.equal(noVerdict.outcome, 'error');
-  assert.match(noVerdict.reason ?? '', /completed \(exit 0\)/);
+  const failed = parseTirionRun({ exitCode: 1, stdout: report('I changed the file.'), stderr: '' }, 10);
+  assert.equal(failed.outcome, 'error');
+  assert.match(failed.reason ?? '', /completed \(exit 1\)/);
+
+  const unfinished = parseTirionRun(
+    { exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'max_turns' }, final_text: 'Still going.' }), stderr: '' },
+    10,
+  );
+  assert.equal(unfinished.outcome, 'error');
+  assert.match(unfinished.reason ?? '', /max_turns \(exit 0\)/);
 
   const crashed = parseTirionRun({ exitCode: 1, stdout: 'not json', stderr: 'panic: out of memory' }, 10);
   assert.deepEqual(crashed, { outcome: 'error', reason: 'Tirion ended with no result (exit 1): panic: out of memory', durationMs: 10 });

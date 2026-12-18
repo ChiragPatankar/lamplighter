@@ -56,7 +56,24 @@ export function tirionArgs(options: { timeoutSeconds: number; model: string; eff
 export const EXIT_PROVIDER_UNAVAILABLE = 75;
 
 const PROVIDER_TROUBLE =
-  /rate[ _-]?limit|usage limit|quota|overloaded|provider (?:is )?unavailable|too many requests|\b429\b|credit balance/i;
+  /rate[ _-]?limit|usage limit|quota|overloaded|provider (?:is )?unavailable|too many requests|\b429\b|credit balance|claude plan is unavailable|no provider is configured/i;
+
+/**
+ * The user identity Tirion needs to sign in with a Claude plan (its credentials live in the macOS keychain).
+ * Only these are passed: the sandbox keeps `inheritEnv: false` so API keys and tokens never reach Tirion.
+ */
+export const IDENTITY_ENV_KEYS = ['USER', 'LOGNAME', 'SHELL'] as const;
+
+export function identityEnv(source: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of IDENTITY_ENV_KEYS) {
+    const value = source[key];
+    if (value) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
 
 export interface TirionRun {
   exitCode: number;
@@ -89,6 +106,10 @@ function countTokens(usage: Record<string, unknown> | undefined): number | undef
   if (!usage) {
     return undefined;
   }
+  const session = usage.session as Record<string, unknown> | undefined;
+  if (session && typeof session.input_tokens === 'number' && typeof session.output_tokens === 'number') {
+    return session.input_tokens + session.output_tokens;
+  }
   if (typeof usage.total_tokens === 'number') {
     return usage.total_tokens;
   }
@@ -101,23 +122,33 @@ function lastLine(text: string): string {
   return lines.at(-1)?.trim() ?? '';
 }
 
+/** Strips markdown emphasis, backticks and trailing punctuation: "**DONE**", "`Done.`" become "DONE", "Done". */
+function normalizeVerdict(line: string): string {
+  return line.replace(/^[*_`~\s]+/, '').replace(/[*_`~.!?,;:\s]+$/, '');
+}
+
 type Verdict = Omit<LamplightResult, 'durationMs' | 'tokens'>;
 
 function verdictOf(run: TirionRun, report: TirionReport | undefined): Verdict {
   const finalText = report?.final_text ?? '';
-  const verdict = lastLine(finalText);
+  const verdict = normalizeVerdict(lastLine(finalText));
   if (run.exitCode === EXIT_PROVIDER_UNAVAILABLE) {
     return { outcome: 'provider_unavailable', reason: 'provider unreachable (exit 75)' };
   }
-  if (run.exitCode === 0 && verdict === 'DONE') {
+  if (run.exitCode === 0 && verdict.toUpperCase() === 'DONE') {
     return { outcome: 'done' };
   }
-  if (verdict.startsWith('GIVE_UP')) {
-    return { outcome: 'gave_up', reason: verdict.replace(/^GIVE_UP:?\s*/, '') || 'no reason given' };
+  const giveUp = /^GIVE[_ ]?UP[*_`]*(?::\s*(.*))?$/i.exec(verdict);
+  if (giveUp) {
+    return { outcome: 'gave_up', reason: giveUp[1]?.trim() || 'no reason given' };
   }
   const trouble = `${run.stderr}\n${finalText}`.match(PROVIDER_TROUBLE);
   if (trouble) {
     return { outcome: 'provider_unavailable', reason: `provider trouble: ${trouble[0]}` };
+  }
+  // Finished cleanly without a verdict line: the Inspector checks the work either way.
+  if (run.exitCode === 0 && report?.outcome?.status === 'completed') {
+    return { outcome: 'done' };
   }
   if (run.timedOut) {
     return { outcome: 'error', reason: 'Tirion timed out' };
@@ -153,6 +184,7 @@ export async function lamplight(crew: Crew, path: string): Promise<LamplightResu
     command: config.tirionBin,
     args: tirionArgs({ timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort }),
     timeoutMs: config.timeoutSeconds * 1000 + KILL_GRACE_MS,
+    env: identityEnv(),
   });
   const sandbox = new LocalSandbox({ mode: 'local', root: config.repo, inheritEnv: false });
   const run = await new CommandSubagentRunner().run({ task, profile, sandbox, parent: { agentId: 'lamplighter' } });
