@@ -1,0 +1,185 @@
+import {
+  CommandSubagentRunner,
+  createShellSubagentProfile,
+  LocalSandbox,
+  tool,
+  type ToolDefinition,
+} from '@future-agi/omega-core';
+import type { Crew, LamplightResult } from './crew.ts';
+import { excerpt } from './exec.ts';
+import { resetWorkingTree, toTsPath } from './git.ts';
+
+export interface TaskInput {
+  path: string;
+  typecheck: string;
+  test: string;
+  /** Why the previous attempt failed the inspection, if there was one. */
+  retryReason?: string;
+}
+
+/** The instructions Tirion gets on standard input for one file. */
+export function buildTask({ path, typecheck, test, retryReason }: TaskInput): string {
+  const tsPath = toTsPath(path);
+  const lines = [
+    `Migrate exactly one file from JavaScript to TypeScript: ${path}.`,
+    `1. Run \`git mv ${path} ${tsPath}\`.`,
+    '2. Add accurate TypeScript types. Keep the runtime behaviour identical: do not change logic, keep the comments and JSDoc, keep import specifiers ending in .js (the toolchain resolves them to .ts).',
+    '3. Edit no other file. Do not convert any other file. Imported JavaScript helpers may be untyped; that is fine.',
+    '4. Never use @ts-ignore, @ts-expect-error or @ts-nocheck. Avoid `any` where a real type is reasonable.',
+    `5. Check your work: \`${typecheck}\` and \`${test}\` must both pass.`,
+    '6. Do not commit. End your reply with one line: DONE, or GIVE_UP: <one-line reason>.',
+  ];
+  if (retryReason) {
+    lines.push(`A previous attempt failed the inspection with: ${retryReason}. Fix that.`);
+  }
+  return lines.join('\n');
+}
+
+export const TIRION_PROMPT = 'Do the migration task given on standard input.';
+
+export function tirionArgs(options: { timeoutSeconds: number; model: string; effort: string }): string[] {
+  return [
+    '--prompt',
+    TIRION_PROMPT,
+    '--format',
+    'result-json',
+    '--timeout',
+    String(options.timeoutSeconds),
+    '--build-base-model',
+    options.model,
+    '--reasoning-effort',
+    options.effort,
+  ];
+}
+
+/** Tirion's documented exit code for "provider unreachable after retrying". */
+export const EXIT_PROVIDER_UNAVAILABLE = 75;
+
+const PROVIDER_TROUBLE =
+  /rate[ _-]?limit|usage limit|quota|overloaded|provider (?:is )?unavailable|too many requests|\b429\b|credit balance/i;
+
+export interface TirionRun {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  timedOut?: boolean;
+}
+
+interface TirionReport {
+  outcome?: { status?: string };
+  final_text?: string;
+  usage?: Record<string, unknown>;
+}
+
+function parseReport(stdout: string): TirionReport | undefined {
+  const candidates = [stdout.trim(), ...stdout.trim().split('\n').reverse()];
+  for (const candidate of candidates) {
+    if (candidate.startsWith('{')) {
+      try {
+        return JSON.parse(candidate) as TirionReport;
+      } catch {
+        // not this one; try the next candidate
+      }
+    }
+  }
+  return undefined;
+}
+
+function countTokens(usage: Record<string, unknown> | undefined): number | undefined {
+  if (!usage) {
+    return undefined;
+  }
+  if (typeof usage.total_tokens === 'number') {
+    return usage.total_tokens;
+  }
+  const parts = [usage.input_tokens, usage.output_tokens].filter((value): value is number => typeof value === 'number');
+  return parts.length > 0 ? parts.reduce((sum, value) => sum + value, 0) : undefined;
+}
+
+function lastLine(text: string): string {
+  const lines = text.trim().split('\n');
+  return lines.at(-1)?.trim() ?? '';
+}
+
+type Verdict = Omit<LamplightResult, 'durationMs' | 'tokens'>;
+
+function verdictOf(run: TirionRun, report: TirionReport | undefined): Verdict {
+  const finalText = report?.final_text ?? '';
+  const verdict = lastLine(finalText);
+  if (run.exitCode === EXIT_PROVIDER_UNAVAILABLE) {
+    return { outcome: 'provider_unavailable', reason: 'provider unreachable (exit 75)' };
+  }
+  if (run.exitCode === 0 && verdict === 'DONE') {
+    return { outcome: 'done' };
+  }
+  if (verdict.startsWith('GIVE_UP')) {
+    return { outcome: 'gave_up', reason: verdict.replace(/^GIVE_UP:?\s*/, '') || 'no reason given' };
+  }
+  const trouble = `${run.stderr}\n${finalText}`.match(PROVIDER_TROUBLE);
+  if (trouble) {
+    return { outcome: 'provider_unavailable', reason: `provider trouble: ${trouble[0]}` };
+  }
+  if (run.timedOut) {
+    return { outcome: 'error', reason: 'Tirion timed out' };
+  }
+  const status = report?.outcome?.status ?? 'no result';
+  const detail = excerpt(run.stderr || finalText, 300);
+  return { outcome: 'error', reason: `Tirion ended with ${status} (exit ${run.exitCode})${detail ? `: ${detail}` : ''}` };
+}
+
+/** Turns Tirion's result-json output into the Lamplighter's report. */
+export function parseTirionRun(run: TirionRun, durationMs: number): LamplightResult {
+  const report = parseReport(run.stdout);
+  const tokens = countTokens(report?.usage);
+  return { ...verdictOf(run, report), ...(tokens === undefined ? {} : { tokens }), durationMs };
+}
+
+/** Grace beyond Tirion's own --timeout before the runner kills it. */
+const KILL_GRACE_MS = 60_000;
+
+/** One attempt at one file: reset the tree (so a re-run after a crash starts clean), then run Tirion. */
+export async function lamplight(crew: Crew, path: string): Promise<LamplightResult> {
+  const { config, log } = crew;
+  const startedAt = Date.now();
+  await resetWorkingTree(crew.exec, config.repo, config.include);
+
+  const file = crew.ledger.files.find((candidate) => candidate.path === path);
+  const task = buildTask({ path, typecheck: config.typecheck, test: config.test, retryReason: file?.inspectionFailure });
+  log.line('lamplighter', `lighting ${path} (attempt ${file?.attempts ?? 1})`);
+
+  const profile = createShellSubagentProfile({
+    id: 'tirion',
+    name: 'Tirion',
+    command: config.tirionBin,
+    args: tirionArgs({ timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort }),
+    timeoutMs: config.timeoutSeconds * 1000 + KILL_GRACE_MS,
+  });
+  const sandbox = new LocalSandbox({ mode: 'local', root: config.repo, inheritEnv: false });
+  const run = await new CommandSubagentRunner().run({ task, profile, sandbox, parent: { agentId: 'lamplighter' } });
+
+  const result = parseTirionRun(run, Date.now() - startedAt);
+  log.line('lamplighter', `${path}: ${result.outcome}${result.reason ? ` (${result.reason})` : ''}`);
+  log.event('lamplighter', 'lamplight', { path, ...result });
+  return result;
+}
+
+/** Errors become an "error" outcome so the workflow always reaches the Night Clerk. */
+async function safely(crew: Crew, path: string): Promise<LamplightResult> {
+  const startedAt = Date.now();
+  try {
+    return await lamplight(crew, path);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    crew.log.line('lamplighter', `${path}: error (${reason})`);
+    return { outcome: 'error', reason, durationMs: Date.now() - startedAt };
+  }
+}
+
+export function createLamplightTool(crew: Crew): ToolDefinition {
+  return tool({
+    name: 'lamplight',
+    description: 'Migrates one JavaScript file to TypeScript by running Tirion headless.',
+    inputSchema: { path: 'string' },
+    execute: async ({ path }: { path: string }) => safely(crew, path),
+  }) as ToolDefinition;
+}

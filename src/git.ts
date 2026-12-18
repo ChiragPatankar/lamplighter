@@ -1,0 +1,63 @@
+import { type CommandResult, type Exec, excerpt, combinedOutput } from './exec.ts';
+
+async function git(exec: Exec, repo: string, args: readonly string[]): Promise<CommandResult> {
+  return exec('git', args, repo);
+}
+
+async function gitOrThrow(exec: Exec, repo: string, args: readonly string[]): Promise<string> {
+  const result = await git(exec, repo, args);
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${excerpt(combinedOutput(result), 300)}`);
+  }
+  return result.stdout;
+}
+
+/** source/adjust.js -> source/adjust.ts */
+export function toTsPath(path: string): string {
+  return path.replace(/\.js$/, '.ts');
+}
+
+/**
+ * Puts the working tree back to HEAD: every finished file is committed, so anything
+ * else is a half-done attempt. Untracked files are only removed inside `include`.
+ */
+export async function resetWorkingTree(exec: Exec, repo: string, include: readonly string[]): Promise<void> {
+  await gitOrThrow(exec, repo, ['reset', '--hard', 'HEAD']);
+  await gitOrThrow(exec, repo, ['clean', '-fd', '--', ...include]);
+}
+
+/** Repo-relative paths that differ from HEAD (renames give both sides), untracked files included. */
+export async function changedPaths(exec: Exec, repo: string): Promise<string[]> {
+  const stdout = await gitOrThrow(exec, repo, ['status', '--porcelain', '--untracked-files=all']);
+  return parsePorcelain(stdout);
+}
+
+export function parsePorcelain(stdout: string): string[] {
+  return stdout
+    .split('\n')
+    .filter((line) => line.length > 3)
+    .flatMap((line) => line.slice(3).split(' -> '))
+    .map(unquote);
+}
+
+function unquote(path: string): string {
+  return path.startsWith('"') && path.endsWith('"') ? (JSON.parse(path) as string) : path;
+}
+
+export async function headMessage(exec: Exec, repo: string): Promise<string> {
+  return (await gitOrThrow(exec, repo, ['log', '-1', '--format=%B'])).trim();
+}
+
+export async function headSha(exec: Exec, repo: string): Promise<string> {
+  return (await gitOrThrow(exec, repo, ['rev-parse', 'HEAD'])).trim();
+}
+
+/** Stages every change under `include` and commits it. */
+export async function commitAll(exec: Exec, repo: string, include: readonly string[], message: string): Promise<void> {
+  await gitOrThrow(exec, repo, ['add', '-A', '--', ...include]);
+  await gitOrThrow(exec, repo, ['commit', '-m', message]);
+}
+
+export async function push(exec: Exec, repo: string): Promise<CommandResult> {
+  return git(exec, repo, ['push']);
+}

@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
+import { LOG_FILE } from '../src/log.ts';
+import { nextBreakMinutes, runNight } from '../src/night.ts';
+import { loadLedger } from '../src/state.ts';
+import { CHECKPOINT_FILE, describeResume } from '../src/workflow.ts';
+import { commitSubjects, fakeTirion, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const CLI = join(ROOT, 'src/cli.ts');
+const LIT_ALL = [
+  'lamplighter: migrate source/c.js -> source/c.ts',
+  'lamplighter: migrate source/b.js -> source/b.ts',
+  'lamplighter: migrate source/a.js -> source/a.ts',
+  'initial',
+];
+
+function calls(callsFile: string): string[] {
+  return readFileSync(callsFile, 'utf8').trim().split('\n');
+}
+
+test('a night lights every file, one commit each', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work);
+  const stateDir = join(work, 'state');
+  const log = memoryLog();
+
+  const summary = await runNight({ config: testConfig(repo, { tirionBin: tirion.bin }), stateDir, log });
+
+  assert.equal(summary.stopReason, 'all files done');
+  assert.equal(summary.processed, 3);
+  assert.equal(summary.counts.lit, 3);
+  assert.deepEqual(commitSubjects(repo), LIT_ALL);
+  assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
+  assert.equal(existsSync(join(stateDir, CHECKPOINT_FILE)), false);
+  assert.ok(loadLedger(stateDir)?.files.every((file) => file.status === 'lit' && file.commit && file.attempts === 1));
+  assert.ok(log.lines.includes('[crew] shift started: 3 planned, 0 lit, 0 held, starting at file 1'));
+  assert.ok(log.lines.includes('[crew] file 2/3 · 2 lit · 0 held'));
+  assert.ok(log.lines.at(-1)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+});
+
+test('a file that keeps failing inspection is retried with the reason, then held', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work);
+  const config = testConfig(repo, { tirionBin: tirion.bin, test: 'test ! -f source/b.ts || (echo "b is broken"; exit 1)' });
+
+  const summary = await runNight({ config, stateDir: join(work, 'state'), log: memoryLog() });
+
+  assert.deepEqual(summary.counts, { pending: 0, in_progress: 0, lit: 2, held: 1, deferred: 0 });
+  assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/b.js retry', 'source/c.js']);
+  const held = loadLedger(join(work, 'state'))?.files.find((file) => file.path === 'source/b.js');
+  assert.deepEqual([held?.status, held?.attempts, held?.reason], ['held', 2, 'test failed: b is broken']);
+});
+
+test('the crew takes a break when the provider is unavailable, then carries on', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work, { providerDownOnce: true });
+  const sleeps: number[] = [];
+  const log = memoryLog();
+
+  const summary = await runNight({
+    config: testConfig(repo, { tirionBin: tirion.bin }),
+    stateDir: join(work, 'state'),
+    log,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+
+  assert.equal(summary.counts.lit, 3);
+  assert.deepEqual(sleeps, [10 * 60_000]);
+  assert.ok(log.lines.includes('[crew] provider limit reached, taking a 10 minute break'));
+  assert.equal(loadLedger(join(work, 'state'))?.files[0].attempts, 1);
+});
+
+test('the shift stops at --max-files and --hours', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const config = testConfig(repo, { tirionBin: fakeTirion(work).bin });
+  const stateDir = join(work, 'state');
+
+  const first = await runNight({ config, stateDir, log: memoryLog(), maxFiles: 1 });
+  assert.deepEqual([first.stopReason, first.processed, first.counts.lit], ['max files reached', 1, 1]);
+
+  const second = await runNight({ config, stateDir, log: memoryLog(), hours: 0 });
+  assert.deepEqual([second.stopReason, second.processed], ['hours up', 0]);
+  assert.equal(loadLedger(stateDir)?.run.resumedCount, 1);
+});
+
+test('breaks double up to an hour', () => {
+  assert.deepEqual([10, 20, 40, 60].map(nextBreakMinutes), [20, 40, 60, 60]);
+});
+
+test('describeResume names the step and the steps it skips', () => {
+  const checkpoint = (completedNodeIds: string[], nextNodeIds: string[]) =>
+    ({ completedNodeIds, nextNodeIds }) as unknown as AgentWorkflowCheckpoint;
+  assert.equal(describeResume(checkpoint(['input'], ['lamplight'])), 'at step lamplight');
+  assert.equal(
+    describeResume(checkpoint(['input', 'lamplight'], ['inspect'])),
+    'at step inspect (skipping lamplight: already done)',
+  );
+});
+
+// --- Pulling the plug: the night runs in a child process that is killed with SIGKILL. ---
+
+interface PlugSetup {
+  repo: string;
+  work: string;
+  configPath: string;
+}
+
+function plugSetup(overrides: Record<string, unknown> = {}): PlugSetup {
+  const repo = gitRepo();
+  const work = tempDir('plug');
+  const configPath = join(work, 'lamplighter.config.json');
+  const config = { repo, include: ['source'], exclude: [], typecheck: 'true', test: 'true', ...overrides };
+  writeFileSync(configPath, JSON.stringify(config));
+  return { repo, work, configPath };
+}
+
+function startNight({ work, configPath }: PlugSetup, tirionBin: string): ChildProcess {
+  const args = ['--import', 'tsx', CLI, 'night', '--config', configPath];
+  args.push('--state-dir', join(work, 'state'), '--runs-dir', join(work, 'runs'));
+  return spawn(process.execPath, args, {
+    cwd: ROOT,
+    env: { ...process.env, LAMPLIGHTER_TIRION_BIN: tirionBin },
+    stdio: 'ignore',
+  });
+}
+
+function exited(child: ChildProcess): Promise<number | null> {
+  return new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 30_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) {
+      throw new Error('timed out waiting for the night to reach the plug point');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** Kills the night with SIGKILL, and the hung helper it left behind. */
+async function pullThePlug(child: ChildProcess, pidFile: string): Promise<void> {
+  const exit = exited(child);
+  child.kill('SIGKILL');
+  await exit;
+  try {
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+  } catch {
+    // already gone
+  }
+}
+
+function nightLog(work: string): string {
+  return readFileSync(join(work, 'runs', LOG_FILE), 'utf8');
+}
+
+test('pulling the plug while Tirion works on file 2 resumes without redoing file 1', async () => {
+  const setup = plugSetup();
+  const tirion = fakeTirion(setup.work, { hangOn: 'source/b.js' });
+
+  const night = startNight(setup, tirion.bin);
+  await waitFor(() => existsSync(tirion.pidFile));
+  await pullThePlug(night, tirion.pidFile);
+  assert.deepEqual(commitSubjects(setup.repo), [LIT_ALL[2], LIT_ALL[3]]);
+
+  assert.equal(await exited(startNight(setup, tirion.bin)), 0);
+
+  assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/b.js', 'source/c.js']);
+  assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
+  const ledger = loadLedger(join(setup.work, 'state'));
+  assert.deepEqual(ledger?.files.map((file) => [file.status, file.attempts]), [['lit', 1], ['lit', 1], ['lit', 1]]);
+  assert.match(nightLog(setup.work), /\[crew\] resumed source\/b\.js at step lamplight\n/);
+  assert.match(nightLog(setup.work), /\[crew\] shift started: 3 planned, 1 lit, 0 held, resuming at file 2\n/);
+});
+
+test('pulling the plug during inspection resumes at inspect without running Tirion again', async () => {
+  const work = tempDir('plug-hook');
+  const marker = join(work, 'test-hung');
+  const pidFile = join(work, 'test-hang.pid');
+  const hangingTest = join(work, 'hanging-test.sh');
+  writeFileSync(
+    hangingTest,
+    `if [ -f source/b.ts ] && [ ! -f '${marker}' ]; then touch '${marker}'; echo $$ > '${pidFile}'; exec sleep 60; fi\n`,
+  );
+  const setup = plugSetup({ test: `sh '${hangingTest}'` });
+  const tirion = fakeTirion(setup.work);
+
+  const night = startNight(setup, tirion.bin);
+  await waitFor(() => existsSync(pidFile));
+  await pullThePlug(night, pidFile);
+
+  assert.equal(await exited(startNight(setup, tirion.bin)), 0);
+
+  assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
+  assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
+  assert.match(nightLog(setup.work), /\[crew\] resumed source\/b\.js at step inspect \(skipping lamplight: already done\)\n/);
+});

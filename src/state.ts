@@ -17,6 +17,8 @@ export interface LedgerFile {
   status: FileStatus;
   attempts: number;
   reason?: string;
+  /** Why the last attempt failed inspection; the next attempt's task includes it. */
+  inspectionFailure?: string;
   commit?: string;
   startedAt?: string;
   finishedAt?: string;

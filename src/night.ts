@@ -1,0 +1,186 @@
+import type { LamplighterConfig } from './config.ts';
+import { type Crew, DEFAULT_EFFORT, DEFAULT_MODEL, type RecordResult } from './crew.ts';
+import { combinedOutput, type Exec, excerpt, execCommand } from './exec.ts';
+import { push } from './git.ts';
+import type { NightLog } from './log.ts';
+import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
+import { surveyRepo } from './surveyor.ts';
+import { deleteCheckpoint, loadCheckpoint, resumeFile, runFile } from './workflow.ts';
+
+export interface NightOptions {
+  config: LamplighterConfig;
+  stateDir: string;
+  log: NightLog;
+  /** Stop starting new files after this many were processed this shift. */
+  maxFiles?: number;
+  /** Stop starting new files after this many hours. */
+  hours?: number;
+  /** Wait between files, in seconds. */
+  paceSeconds?: number;
+  model?: string;
+  effort?: string;
+  /** Push the target repo after every lit file. */
+  push?: boolean;
+  exec?: Exec;
+  clock?: () => Date;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export type StopReason = 'all files done' | 'max files reached' | 'hours up';
+
+export interface NightSummary {
+  processed: number;
+  stopReason: StopReason;
+  counts: StatusCounts;
+}
+
+export const FIRST_BREAK_MINUTES = 10;
+export const LONGEST_BREAK_MINUTES = 60;
+
+/** Each break after another provider limit is twice as long, up to an hour. */
+export function nextBreakMinutes(minutes: number): number {
+  return Math.min(LONGEST_BREAK_MINUTES, minutes * 2);
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Loads the ledger, or plans the night with the Surveyor when there is none. */
+function prepareLedger({ config, stateDir, log, clock }: Required<Pick<NightOptions, 'config' | 'stateDir' | 'log' | 'clock'>>): Ledger {
+  const existing = loadLedger(stateDir);
+  if (existing) {
+    existing.run.resumedCount += 1;
+    saveLedger(stateDir, existing);
+    log.line('crew', `resuming run ${existing.run.id} (resume #${existing.run.resumedCount})`);
+    log.event('crew', 'resume', { runId: existing.run.id, resumedCount: existing.run.resumedCount, counts: summarize(existing) });
+    return existing;
+  }
+  const survey = surveyRepo(config.repo, { include: config.include, exclude: config.exclude });
+  const ledger = createLedger({ targetRepo: config.repo, files: survey.files.map((file) => file.path), now: clock() });
+  saveLedger(stateDir, ledger);
+  log.line('surveyor', `planned ${survey.files.length} files in ${config.repo}`);
+  log.event('surveyor', 'plan', { runId: ledger.run.id, fileCount: survey.files.length, cycleBreaks: survey.cycleBreaks });
+  return ledger;
+}
+
+function position(ledger: Ledger, file: LedgerFile): number {
+  return ledger.files.indexOf(file) + 1;
+}
+
+export function formatProgress(ledger: Ledger, file: LedgerFile): string {
+  const counts = summarize(ledger);
+  return `file ${position(ledger, file)}/${ledger.files.length} · ${counts.lit} lit · ${counts.held} held`;
+}
+
+function formatHeader(ledger: Ledger): string {
+  const counts = summarize(ledger);
+  const next = nextFile(ledger);
+  const fresh = ledger.files.every((file) => file.status === 'pending' && file.attempts === 0);
+  const where = next ? `${fresh ? 'starting' : 'resuming'} at file ${position(ledger, next)}` : 'nothing left to light';
+  return `shift started: ${ledger.files.length} planned, ${counts.lit} lit, ${counts.held} held, ${where}`;
+}
+
+function formatFooter(summary: NightSummary, total: number): string {
+  const { counts } = summary;
+  return (
+    `shift ended (${summary.stopReason}): ${summary.processed} files this shift; ` +
+    `${total} planned, ${counts.lit} lit, ${counts.held} held, ${counts.deferred} deferred, ${counts.pending} pending`
+  );
+}
+
+/** A file left in progress by a crash resumes from its checkpoint, or reruns from the start without one. */
+async function processFile(crew: Crew, file: LedgerFile): Promise<RecordResult> {
+  if (file.status !== 'in_progress') {
+    deleteCheckpoint(crew.stateDir);
+    return runFile(crew, file.path);
+  }
+  const saved = loadCheckpoint(crew.stateDir);
+  if (saved?.path === file.path && saved.checkpoint.phase !== 'finished') {
+    return resumeFile(crew, saved);
+  }
+  crew.log.line('crew', `rerunning ${file.path} from the start (no usable checkpoint)`);
+  return runFile(crew, file.path);
+}
+
+async function pushTarget(crew: Crew): Promise<void> {
+  const result = await push(crew.exec, crew.config.repo);
+  if (result.exitCode === 0) {
+    crew.log.line('crew', 'pushed the target repo');
+  } else {
+    crew.log.line('crew', `push failed, continuing: ${excerpt(combinedOutput(result), 200)}`);
+  }
+}
+
+function shiftLimit(maxFiles: number | undefined, processed: number, remainingMs: number): StopReason | undefined {
+  if (maxFiles !== undefined && processed >= maxFiles) {
+    return 'max files reached';
+  }
+  return remainingMs <= 0 ? 'hours up' : undefined;
+}
+
+/** Pushes a lit file when asked to, then keeps the pace before the next file. */
+async function afterFile(
+  crew: Crew,
+  result: RecordResult,
+  options: NightOptions,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  if (result.status === 'lit' && options.push) {
+    await pushTarget(crew);
+  }
+  const paceSeconds = options.paceSeconds ?? 0;
+  if (paceSeconds > 0 && nextFile(crew.ledger)) {
+    await sleep(paceSeconds * 1000);
+  }
+}
+
+/** Runs the crew over the ledger until every file is done or a shift limit is reached. */
+export async function runNight(options: NightOptions): Promise<NightSummary> {
+  const clock = options.clock ?? (() => new Date());
+  const sleep = options.sleep ?? defaultSleep;
+  const { config, stateDir, log } = options;
+  const ledger = prepareLedger({ config, stateDir, log, clock });
+  const crew: Crew = {
+    config,
+    ledger,
+    stateDir,
+    log,
+    exec: options.exec ?? execCommand,
+    model: options.model ?? DEFAULT_MODEL,
+    effort: options.effort ?? DEFAULT_EFFORT,
+    clock,
+  };
+  const deadline = options.hours === undefined ? Infinity : clock().getTime() + options.hours * HOUR_MS;
+  const remainingMs = () => deadline - clock().getTime();
+  log.line('crew', formatHeader(ledger));
+
+  let processed = 0;
+  let breakMinutes = FIRST_BREAK_MINUTES;
+  let stopReason: StopReason = 'all files done';
+  for (let file = nextFile(ledger); file; file = nextFile(ledger)) {
+    const limit = shiftLimit(options.maxFiles, processed, remainingMs());
+    if (limit) {
+      stopReason = limit;
+      break;
+    }
+    const result = await processFile(crew, file);
+    if (result.status === 'deferred') {
+      log.line('crew', `provider limit reached, taking a ${breakMinutes} minute break`);
+      log.event('crew', 'break', { minutes: breakMinutes, path: file.path });
+      await sleep(Math.max(0, Math.min(breakMinutes * MINUTE_MS, remainingMs())));
+      breakMinutes = nextBreakMinutes(breakMinutes);
+      continue;
+    }
+    processed += 1;
+    breakMinutes = FIRST_BREAK_MINUTES;
+    log.line('crew', formatProgress(ledger, file));
+    await afterFile(crew, result, options, sleep);
+  }
+
+  const summary: NightSummary = { processed, stopReason, counts: summarize(ledger) };
+  log.line('crew', formatFooter(summary, ledger.files.length));
+  log.event('crew', 'shift_end', { ...summary });
+  return summary;
+}

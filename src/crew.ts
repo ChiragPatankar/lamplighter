@@ -1,0 +1,46 @@
+import type { LamplighterConfig } from './config.ts';
+import type { Exec } from './exec.ts';
+import type { NightLog } from './log.ts';
+import type { Ledger } from './state.ts';
+
+export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_EFFORT = 'medium';
+
+/** What every agent of the crew shares during a shift. */
+export interface Crew {
+  config: LamplighterConfig;
+  /** The ledger in memory; whoever changes it saves it with saveLedger. */
+  ledger: Ledger;
+  stateDir: string;
+  log: NightLog;
+  exec: Exec;
+  model: string;
+  effort: string;
+  clock: () => Date;
+}
+
+/** What the Lamplighter reports for one attempt. */
+export type LamplightOutcome = 'done' | 'gave_up' | 'provider_unavailable' | 'error';
+
+export type LamplightResult = {
+  outcome: LamplightOutcome;
+  reason?: string;
+  tokens?: number;
+  durationMs: number;
+};
+
+export type InspectionCheck = 'lamplight' | 'files' | 'suppressions' | 'typecheck' | 'test';
+
+export type InspectionResult = {
+  passed: boolean;
+  failedCheck?: InspectionCheck;
+  reason?: string;
+};
+
+/** The ledger status the Night Clerk gave the file. */
+export type RecordResult = {
+  path: string;
+  status: 'lit' | 'pending' | 'held' | 'deferred';
+  reason?: string;
+  commit?: string;
+};

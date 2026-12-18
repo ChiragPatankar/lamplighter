@@ -1,39 +1,102 @@
-import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
+import { DEFAULT_EFFORT, DEFAULT_MODEL } from './crew.ts';
 import { createNightLog } from './log.ts';
-import { createLedger, loadLedger, saveLedger, summarize } from './state.ts';
-import { RAMDA_SURVEY, surveyRepo } from './surveyor.ts';
+import { runNight } from './night.ts';
+import { loadLedger, summarize } from './state.ts';
 
-const RUNS_DIR = 'runs';
-const STATE_DIR = 'state';
+const USAGE = `Usage:
+  tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
+                       [--model M] [--effort E] [--push] [--state-dir state] [--runs-dir runs]
+  tsx src/cli.ts status [--state-dir state]`;
 
-/** Prepares the night: surveys the target repo (or resumes the ledger) and logs the plan. */
-function night(targetRepo: string): void {
-  const log = createNightLog(RUNS_DIR);
-  const existing = loadLedger(STATE_DIR);
+const OPTIONS = {
+  config: { type: 'string', default: DEFAULT_CONFIG_FILE },
+  'max-files': { type: 'string' },
+  hours: { type: 'string' },
+  'pace-seconds': { type: 'string', default: '0' },
+  model: { type: 'string', default: DEFAULT_MODEL },
+  effort: { type: 'string', default: DEFAULT_EFFORT },
+  push: { type: 'boolean', default: false },
+  'state-dir': { type: 'string', default: 'state' },
+  'runs-dir': { type: 'string', default: 'runs' },
+} as const;
 
-  if (existing) {
-    existing.run.resumedCount += 1;
-    saveLedger(STATE_DIR, existing);
-    log.line('crew', `resuming run ${existing.run.id} (resume #${existing.run.resumedCount})`);
-    log.event('crew', 'resume', { runId: existing.run.id, counts: summarize(existing) });
-    return;
-  }
+type Values = ReturnType<typeof parse>['values'];
 
-  const survey = surveyRepo(targetRepo, RAMDA_SURVEY);
-  const ledger = createLedger({ targetRepo, files: survey.files.map((file) => file.path) });
-  saveLedger(STATE_DIR, ledger);
-  log.line('surveyor', `planned ${survey.files.length} files in ${targetRepo}`);
-  log.event('surveyor', 'plan', {
-    runId: ledger.run.id,
-    fileCount: survey.files.length,
-    cycleBreaks: survey.cycleBreaks,
-  });
+function parse() {
+  return parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true });
 }
 
-const [command, target = '../ramda'] = process.argv.slice(2);
-if (command === 'night') {
-  night(resolve(target));
-} else {
-  console.error('Usage: tsx src/cli.ts night [targetRepo]');
+function parseNumber(name: string, value: string | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`--${name} must be a number of 0 or more, got "${value}"`);
+  }
+  return parsed;
+}
+
+async function night(values: Values): Promise<void> {
+  const options = {
+    config: loadConfig(values.config),
+    stateDir: values['state-dir'],
+    maxFiles: parseNumber('max-files', values['max-files']),
+    hours: parseNumber('hours', values.hours),
+    paceSeconds: parseNumber('pace-seconds', values['pace-seconds']),
+    model: values.model,
+    effort: values.effort,
+    push: values.push,
+  };
+  const log = createNightLog(values['runs-dir']);
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const) {
+    process.once(signal, () => {
+      // The ledger and checkpoint are written atomically after every step, so they are already safe.
+      log.line('crew', 'shift interrupted');
+      log.event('crew', 'interrupted', { signal });
+      process.exit(code);
+    });
+  }
+  await runNight({ ...options, log });
+}
+
+function status(stateDir: string): void {
+  const ledger = loadLedger(stateDir);
+  if (!ledger) {
+    console.log('No ledger yet: run `tsx src/cli.ts night` first.');
+    return;
+  }
+  console.log(`Run ${ledger.run.id} on ${ledger.run.targetRepo} (resumed ${ledger.run.resumedCount} times)`);
+  console.log(`${ledger.files.length} planned`);
+  for (const [name, count] of Object.entries(summarize(ledger))) {
+    console.log(`  ${name.padEnd(12)}${count}`);
+  }
+  for (const file of ledger.files.filter((candidate) => candidate.status === 'held')) {
+    console.log(`  held ${file.path}: ${file.reason?.split('\n')[0] ?? ''}`);
+  }
+}
+
+async function main(): Promise<void> {
+  const { values, positionals } = parse();
+  const [command] = positionals;
+  if (command === 'night') {
+    await night(values);
+  } else if (command === 'status') {
+    status(values['state-dir']);
+  } else {
+    console.error(USAGE);
+    process.exitCode = 1;
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 }

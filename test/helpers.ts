@@ -1,0 +1,136 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { LamplighterConfig } from '../src/config.ts';
+import type { Crew } from '../src/crew.ts';
+import { execCommand, type Exec } from '../src/exec.ts';
+import type { AgentName, NightLog } from '../src/log.ts';
+import { createLedger, type Ledger } from '../src/state.ts';
+
+export const SOURCE_FILES: Record<string, string> = {
+  'source/a.js': 'export default function a(x) {\n  return x;\n}\n',
+  'source/b.js': "import a from './a.js';\nexport default function b(x) {\n  return a(x) + 1;\n}\n",
+  'source/c.js': "import b from './b.js';\nexport default function c(x) {\n  return b(x) * 2;\n}\n",
+};
+
+export function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), `lamplighter-${prefix}-`));
+}
+
+export function writeFiles(root: string, files: Record<string, string>): void {
+  for (const [path, contents] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
+}
+
+export function git(repo: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+}
+
+/** A git repo with the given files committed on main. */
+export function gitRepo(files: Record<string, string> = SOURCE_FILES): string {
+  const repo = tempDir('repo');
+  writeFiles(repo, files);
+  git(repo, 'init', '--quiet', '--initial-branch=main');
+  git(repo, 'config', 'user.email', 'night@example.com');
+  git(repo, 'config', 'user.name', 'Night Shift');
+  git(repo, 'config', 'commit.gpgsign', 'false');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '--quiet', '-m', 'initial');
+  return repo;
+}
+
+export function commitSubjects(repo: string): string[] {
+  return git(repo, 'log', '--format=%s').split('\n');
+}
+
+export function testConfig(repo: string, overrides: Partial<LamplighterConfig> = {}): LamplighterConfig {
+  return {
+    repo,
+    include: ['source'],
+    exclude: [],
+    typecheck: 'true',
+    test: 'true',
+    tirionBin: 'tirion',
+    maxAttempts: 2,
+    timeoutSeconds: 60,
+    ...overrides,
+  };
+}
+
+export interface MemoryLog extends NightLog {
+  lines: string[];
+  events: { agent: AgentName; event: string }[];
+}
+
+export function memoryLog(): MemoryLog {
+  const lines: string[] = [];
+  const events: { agent: AgentName; event: string }[] = [];
+  return {
+    lines,
+    events,
+    line: (agent, message) => lines.push(`[${agent}] ${message}`),
+    event: (agent, event) => events.push({ agent, event }),
+  };
+}
+
+export function testCrew(config: LamplighterConfig, options: { ledger?: Ledger; exec?: Exec } = {}): Crew & { log: MemoryLog } {
+  return {
+    config,
+    ledger: options.ledger ?? createLedger({ targetRepo: config.repo, files: Object.keys(SOURCE_FILES) }),
+    stateDir: tempDir('state'),
+    log: memoryLog(),
+    exec: options.exec ?? execCommand,
+    model: 'test-model',
+    effort: 'low',
+    clock: () => new Date(),
+  };
+}
+
+export interface FakeTirion {
+  bin: string;
+  /** One line per call: the path Tirion was asked to migrate. */
+  callsFile: string;
+  /** Written with the hanging process's pid when it starts hanging. */
+  pidFile: string;
+}
+
+/**
+ * A stand-in for Tirion: reads the task from stdin, records the path, does the `git mv`
+ * and prints a result-json report. With `hangOn`, the first call for that path hangs; with
+ * `providerDownOnce`, the first call exits 75 as if the provider were unreachable. A retry
+ * (a task that names a previous failure) is recorded as `<path> retry`.
+ */
+export function fakeTirion(dir: string, options: { hangOn?: string; providerDownOnce?: boolean } = {}): FakeTirion {
+  const bin = join(dir, 'fake-tirion.mjs');
+  const callsFile = join(dir, 'tirion-calls.log');
+  const pidFile = join(dir, 'tirion-hang.pid');
+  const marker = join(dir, 'tirion-hung');
+  const script = `#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const task = readFileSync(0, 'utf8');
+const path = task.match(/TypeScript: (.+)\\.$/m)[1];
+const retry = task.includes('A previous attempt failed') ? ' retry' : '';
+appendFileSync(${JSON.stringify(callsFile)}, path + retry + '\\n');
+if (${JSON.stringify(options.providerDownOnce ?? false)} && !existsSync(${JSON.stringify(marker)})) {
+  writeFileSync(${JSON.stringify(marker)}, '');
+  process.exit(75);
+}
+if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.stringify(marker)})) {
+  writeFileSync(${JSON.stringify(marker)}, '');
+  writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  setTimeout(() => process.exit(1), 60000);
+} else {
+  const tsPath = path.replace(/\\.js$/, '.ts');
+  execFileSync('git', ['mv', path, tsPath]);
+  appendFileSync(tsPath, 'export type Lit = true;\\n');
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Migrated.\\nDONE', usage: { input_tokens: 10, output_tokens: 5 } }));
+}
+`;
+  writeFileSync(bin, script);
+  chmodSync(bin, 0o755);
+  return { bin, callsFile, pidFile };
+}
