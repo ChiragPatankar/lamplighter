@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { InspectionResult, LamplightResult, SabotageResult } from '../src/crew.ts';
 import { commitMessage, record } from '../src/nightclerk.ts';
 import { loadLedger, markFile } from '../src/state.ts';
-import { commitSubjects, git, gitRepo, testConfig, testCrew, writeFiles } from './helpers.ts';
+import { commitSubjects, fakeLessons, git, gitRepo, testConfig, testCrew, writeFiles } from './helpers.ts';
 
 const DONE: LamplightResult = { outcome: 'done', durationMs: 1 };
 const PASSED: InspectionResult = { passed: true };
@@ -101,6 +101,43 @@ test('an unavailable provider during the attack defers the file without counting
   assert.equal(crew.ledger.files[0].attempts, 0);
   assert.equal(crew.ledger.files[0].sabotage, undefined);
   assert.equal(git(repo, 'status', '--porcelain'), '');
+});
+
+const LESSON = '{"lesson": "Give curried functions overloads.", "tags": ["curry"]}';
+
+test('a failed inspection or a broken file teaches the Night Clerk a lesson, after the ledger is saved', async () => {
+  const inspected = migratedCrew();
+  const lessons = fakeLessons(inspected.crew.stateDir, async () => {
+    assert.equal(loadLedger(inspected.crew.stateDir)?.files[0].status, 'pending');
+    return LESSON;
+  });
+  inspected.crew.lessons = lessons;
+  await record(inspected.crew, 'source/a.js', DONE, TYPE_ERROR);
+
+  const sabotaged = migratedCrew();
+  const sabotagedLessons = fakeLessons(sabotaged.crew.stateDir, LESSON);
+  sabotaged.crew.lessons = sabotagedLessons;
+  await record(sabotaged.crew, 'source/a.js', DONE, PASSED, BROKEN);
+
+  assert.deepEqual(lessons.requests, [{ path: 'source/a.js', failedCheck: 'typecheck', failure: 'typecheck failed: TS2322' }]);
+  assert.deepEqual(sabotagedLessons.requests, [{ path: 'source/a.js', failedCheck: 'saboteur', failure: BROKEN_REASON }]);
+  assert.equal(inspected.crew.log.lines.at(-1), '[nightclerk] learned: Give curried functions overloads.');
+});
+
+test('a lit file, a deferred file or a Tirion crash teaches nothing; a give-up does', async () => {
+  const cases: Array<[LamplightResult, InspectionResult, number]> = [
+    [DONE, PASSED, 0],
+    [{ outcome: 'provider_unavailable', reason: 'rate limit', durationMs: 1 }, { passed: false, failedCheck: 'lamplight', reason: 'rate limit' }, 0],
+    [{ outcome: 'error', reason: 'Tirion timed out', durationMs: 1 }, { passed: false, failedCheck: 'lamplight', reason: 'Tirion timed out' }, 0],
+    [{ outcome: 'gave_up', reason: 'cannot type it', durationMs: 1 }, { passed: false, failedCheck: 'lamplight', reason: 'cannot type it' }, 1],
+  ];
+  for (const [lamplight, inspection, expected] of cases) {
+    const { crew } = migratedCrew();
+    const lessons = fakeLessons(crew.stateDir, LESSON);
+    crew.lessons = lessons;
+    await record(crew, 'source/a.js', lamplight, inspection);
+    assert.equal(lessons.requests.length, expected, lamplight.outcome);
+  }
 });
 
 test('an unavailable provider defers the file without counting the attempt', async () => {

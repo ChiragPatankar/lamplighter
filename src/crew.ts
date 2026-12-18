@@ -1,5 +1,6 @@
 import type { LamplighterConfig } from './config.ts';
 import type { Exec } from './exec.ts';
+import type { CrewLessons } from './lessons.ts';
 import type { NightLog } from './log.ts';
 import type { Ledger } from './state.ts';
 
@@ -17,6 +18,8 @@ export interface Crew {
   model: string;
   effort: string;
   clock: () => Date;
+  /** The lessons the crew keeps through the night; without them the crew does not learn. */
+  lessons?: CrewLessons;
 }
 
 /** What the Lamplighter reports for one attempt. */

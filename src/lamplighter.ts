@@ -8,6 +8,8 @@ import {
 import type { Crew, LamplightResult } from './crew.ts';
 import { combinedOutput, type Exec, excerpt } from './exec.ts';
 import { resetWorkingTree, toTsPath } from './git.ts';
+import { recallLessons } from './lessons.ts';
+import { markFile, saveLedger } from './state.ts';
 
 export interface TaskInput {
   path: string;
@@ -15,10 +17,14 @@ export interface TaskInput {
   test: string;
   /** Why the previous attempt failed the inspection, if there was one. */
   retryReason?: string;
+  /** Lessons the crew learned earlier tonight that look relevant to this file. */
+  lessons?: readonly string[];
 }
 
+export const LESSONS_HEADING = 'Lessons the crew learned earlier tonight (apply them if relevant):';
+
 /** The instructions Tirion gets on standard input for one file. */
-export function buildTask({ path, typecheck, test, retryReason }: TaskInput): string {
+export function buildTask({ path, typecheck, test, retryReason, lessons = [] }: TaskInput): string {
   const tsPath = toTsPath(path);
   const lines = [
     `Migrate exactly one file from JavaScript to TypeScript: ${path}.`,
@@ -31,6 +37,9 @@ export function buildTask({ path, typecheck, test, retryReason }: TaskInput): st
   ];
   if (retryReason) {
     lines.push(`A previous attempt failed the inspection with: ${retryReason}. Fix that.`);
+  }
+  if (lessons.length > 0) {
+    lines.push(LESSONS_HEADING, ...lessons.map((lesson) => `- ${lesson}`));
   }
   return lines.join('\n');
 }
@@ -287,7 +296,18 @@ export async function lamplight(crew: Crew, path: string): Promise<LamplightResu
   await resetWorkingTree(crew.exec, config.repo, config.include);
 
   const file = crew.ledger.files.find((candidate) => candidate.path === path);
-  const task = buildTask({ path, typecheck: config.typecheck, test: config.test, retryReason: file?.inspectionFailure });
+  const lessons = await recallLessons(crew, path);
+  if (crew.lessons) {
+    markFile(crew.ledger, path, { lessonsUsed: lessons.length });
+    saveLedger(crew.stateDir, crew.ledger);
+  }
+  const task = buildTask({
+    path,
+    typecheck: config.typecheck,
+    test: config.test,
+    retryReason: file?.inspectionFailure,
+    lessons: lessons.map((lesson) => lesson.text),
+  });
   log.line('lamplighter', `lighting ${path} (attempt ${file?.attempts ?? 1})`);
 
   const run = await runTirion(crew, { task, prompt: TIRION_PROMPT, agentId: 'lamplighter' });

@@ -31,6 +31,16 @@ test('buildTask includes the previous inspection failure on a retry', () => {
   assert.ok(text.endsWith('\nA previous attempt failed the inspection with: typecheck failed: TS2322. Fix that.'));
 });
 
+test('buildTask lists the lessons the crew learned earlier, and nothing without any', () => {
+  const text = buildTask({ ...task, lessons: ['Keep the default export.', 'Give curried functions overloads.'] });
+  assert.ok(
+    text.endsWith(
+      '\nLessons the crew learned earlier tonight (apply them if relevant):\n- Keep the default export.\n- Give curried functions overloads.',
+    ),
+  );
+  assert.equal(buildTask({ ...task, lessons: [] }), buildTask(task));
+});
+
 test('tirionArgs runs a headless result-json prompt with the chosen model', () => {
   assert.deepEqual(tirionArgs({ runId: 'night-1', timeoutSeconds: 900, model: 'claude-sonnet-5-5', effort: 'medium' }), [
     '--prompt',

@@ -1,11 +1,14 @@
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { config as loadEnv } from 'dotenv';
 import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from './crew.ts';
 import { execBlocking, sleepBlocking } from './exec.ts';
 import { stopTirion } from './lamplighter.ts';
+import { agentLessonWriter, type CrewLessons, DEFAULT_LESSON_MODEL, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { createNightLog, type NightLog } from './log.ts';
 import { runNight } from './night.ts';
-import { loadLedger, summarize } from './state.ts';
+import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
 
 const USAGE = `Usage:
   tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
@@ -60,6 +63,14 @@ async function stopRunningTirion(stateDir: string, log: NightLog): Promise<void>
   }
 }
 
+/** Lessons kept in Omega memory under the state directory, written by the model in LAMPLIGHTER_MODEL. */
+function crewLessons(stateDir: string): CrewLessons {
+  return {
+    book: new LessonBook(join(stateDir, LESSONS_FILE)),
+    writer: agentLessonWriter(process.env.LAMPLIGHTER_MODEL || DEFAULT_LESSON_MODEL),
+  };
+}
+
 async function night(values: Values): Promise<void> {
   const config = loadConfig(values.config);
   if (!values.saboteur) {
@@ -74,6 +85,7 @@ async function night(values: Values): Promise<void> {
     model: values.model,
     effort: values.effort,
     push: values.push,
+    lessons: crewLessons(values['state-dir']),
   };
   const log = createNightLog(values['runs-dir']);
   for (const [signal, code] of [
@@ -104,9 +116,23 @@ function status(stateDir: string): void {
   for (const file of ledger.files.filter((candidate) => candidate.status === 'held')) {
     console.log(`  held ${file.path}: ${file.reason?.split('\n')[0] ?? ''}`);
   }
+  printLearningCurve(ledger);
+}
+
+function printLearningCurve(ledger: Ledger): void {
+  const curve = learningCurve(ledger);
+  if (curve.length === 0) {
+    return;
+  }
+  console.log('Learning curve (first-attempt success per hour of the night):');
+  for (const point of curve) {
+    const rate = `${Math.round(point.rate * 100)}%`.padStart(4);
+    console.log(`  hour ${String(point.hour).padEnd(3)}${rate}  ${point.firstAttemptLit}/${point.files} first try  ${point.lessonsUsed} lessons used`);
+  }
 }
 
 async function main(): Promise<void> {
+  loadEnv({ quiet: true });
   const { values, positionals } = parse();
   const [command] = positionals;
   if (command === 'night') {

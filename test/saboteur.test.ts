@@ -49,7 +49,7 @@ ${body}
 }
 
 /** source/a.js migrated to source/a.ts (passed by the Inspector), and a crew whose Tirion runs `body`. */
-function attackSetup(body: string, saboteur = { enabled: true, command: 'node' }) {
+function attackSetup(body: string, saboteur = { enabled: true, command: 'node', timeoutSeconds: 30 }) {
   const repo = gitRepo();
   git(repo, 'mv', 'source/a.js', 'source/a.ts');
   writeFiles(repo, { 'source/a.ts': MIGRATED });
@@ -180,6 +180,19 @@ test('no test file, a give-up or a failed run leave the file unchallenged', asyn
   }
 });
 
+test('a Saboteur test that never finishes is killed and leaves the file unchallenged', async () => {
+  const { repo, crew } = attackSetup("writeTest('setInterval(() => {}, 1000);'); finish('SURVIVED');", {
+    enabled: true,
+    command: 'node',
+    timeoutSeconds: 0.5,
+  });
+
+  const result = await sabotage(crew, 'source/a.js', PASSED);
+
+  assert.deepEqual([result.verdict, result.reason], ['unchallenged', 'saboteur test timed out']);
+  assertCleanedUp(repo, crew.stateDir);
+});
+
 test('an unavailable provider is reported as such', async () => {
   const { repo, crew } = attackSetup('process.exit(75);');
   const result = await sabotage(crew, 'source/a.js', PASSED);
@@ -192,7 +205,7 @@ test('a failed inspection or a Saboteur that is off skips the attack without run
   const inspection: InspectionResult = { passed: false, failedCheck: 'test', reason: 'red' };
   assert.deepEqual(await sabotage(failed.crew, 'source/a.js', inspection), { verdict: 'skipped', durationMs: 0 });
 
-  const off = attackSetup("finish('SURVIVED');", { enabled: false, command: 'node' });
+  const off = attackSetup("finish('SURVIVED');", { enabled: false, command: 'node', timeoutSeconds: 30 });
   assert.deepEqual(await sabotage(off.crew, 'source/a.js', PASSED), {
     verdict: 'skipped',
     reason: 'the Saboteur is off',

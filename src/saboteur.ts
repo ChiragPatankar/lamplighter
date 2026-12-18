@@ -81,7 +81,12 @@ async function runAttackTest(crew: Crew, paths: AttackPaths, oldSource: string):
     return unchallenged('the Saboteur wrote no test file');
   }
   writeFileSync(join(repo, paths.oldCopy), oldSource);
-  const result = await runShell(crew.exec, `${saboteur.command} '${paths.testFile}'`, repo);
+  const result = await runShell(crew.exec, `${saboteur.command} '${paths.testFile}'`, repo, {
+    timeoutMs: saboteur.timeoutSeconds * 1000,
+  });
+  if (result.timedOut) {
+    return unchallenged('saboteur test timed out');
+  }
   if (result.exitCode === 0) {
     return { verdict: 'survived' };
   }

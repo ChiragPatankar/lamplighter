@@ -26,6 +26,8 @@ export interface LedgerFile {
   startedAt?: string;
   finishedAt?: string;
   durationMs?: number;
+  /** How many recalled lessons the last attempt's task carried. */
+  lessonsUsed?: number;
 }
 
 export interface Ledger {
@@ -93,6 +95,45 @@ export function markFile(ledger: Ledger, path: string, update: FileUpdate): Ledg
   }
   Object.assign(file, update);
   return file;
+}
+
+/** One hour of the night on the learning curve. */
+export interface CurvePoint {
+  /** 1 for the first hour after the run started. */
+  hour: number;
+  /** Files whose last attempt finished in this hour. */
+  files: number;
+  /** Of those, the files lit on their first attempt. */
+  firstAttemptLit: number;
+  /** firstAttemptLit / files, from 0 to 1. */
+  rate: number;
+  /** Recalled lessons the files' last attempts carried. */
+  lessonsUsed: number;
+}
+
+const HOUR_MS = 3_600_000;
+const FINISHED: readonly FileStatus[] = ['lit', 'held', 'pending'];
+
+/**
+ * First-attempt success per hour of the night, by when each file's last attempt finished. Hours with no
+ * finished file are left out.
+ */
+export function learningCurve(ledger: Ledger): CurvePoint[] {
+  const start = Date.parse(ledger.run.startedAt);
+  const hours = new Map<number, CurvePoint>();
+  for (const file of ledger.files) {
+    if (!file.finishedAt || !FINISHED.includes(file.status)) {
+      continue;
+    }
+    const hour = Math.max(0, Math.floor((Date.parse(file.finishedAt) - start) / HOUR_MS)) + 1;
+    const point = hours.get(hour) ?? { hour, files: 0, firstAttemptLit: 0, rate: 0, lessonsUsed: 0 };
+    point.files += 1;
+    point.firstAttemptLit += file.status === 'lit' && file.attempts === 1 ? 1 : 0;
+    point.lessonsUsed += file.lessonsUsed ?? 0;
+    point.rate = point.firstAttemptLit / point.files;
+    hours.set(hour, point);
+  }
+  return [...hours.values()].sort((a, b) => a.hour - b.hour);
 }
 
 export function summarize(ledger: Ledger): StatusCounts {

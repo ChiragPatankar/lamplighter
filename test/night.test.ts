@@ -8,7 +8,7 @@ import { LOG_FILE } from '../src/log.ts';
 import { nextBreakMinutes, runNight } from '../src/night.ts';
 import { loadLedger } from '../src/state.ts';
 import { CHECKPOINT_FILE, describeResume } from '../src/workflow.ts';
-import { commitSubjects, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
+import { commitSubjects, fakeLessons, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CLI = join(ROOT, 'src/cli.ts');
@@ -58,6 +58,36 @@ test('a file that keeps failing inspection is retried with the reason, then held
   assert.deepEqual([held?.status, held?.attempts, held?.reason], ['held', 2, 'test failed: b is broken']);
 });
 
+test('a file that fails once teaches a lesson that the next files are given', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work);
+  const stateDir = join(work, 'state');
+  const failedOnce = join(work, 'b-failed-once');
+  const test = `test ! -f source/b.ts || test -f '${failedOnce}' || (touch '${failedOnce}'; echo "b returns the wrong type"; exit 1)`;
+  const lesson = 'An export default function that calls an imported function must return its result with the same type.';
+  const lessons = fakeLessons(stateDir, `<think>b failed its tests</think>\n{"lesson": "${lesson}", "tags": ["exports"]}`);
+  const log = memoryLog();
+
+  const summary = await runNight({ config: testConfig(repo, { tirionBin: tirion.bin, test }), stateDir, log, lessons });
+
+  assert.equal(summary.counts.lit, 3);
+  assert.deepEqual(lessons.requests, [{ path: 'source/b.js', failedCheck: 'test', failure: 'test failed: b returns the wrong type' }]);
+  const tasks = readFileSync(tirion.tasksFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string);
+  const taught = `Lessons the crew learned earlier tonight (apply them if relevant):\n- ${lesson}`;
+  assert.deepEqual(
+    tasks.map((task) => task.includes(taught)),
+    [false, false, true, true], // a, b, b's retry, c
+  );
+  assert.ok(log.lines.includes(`[nightclerk] learned: ${lesson}`));
+  assert.ok(log.lines.includes('[lamplighter] recalled 1 lesson for source/c.js'));
+  assert.deepEqual(
+    loadLedger(stateDir)?.files.map((file) => [file.path, file.lessonsUsed]),
+    [['source/a.js', 0], ['source/b.js', 1], ['source/c.js', 1]],
+  );
+  assert.equal(log.events.filter((event) => event.event === 'recall').length, 4);
+});
+
 /** No old copy or generated test left anywhere in the repo, on disk or in its history. */
 function assertNoSaboteurLeftovers(repo: string): void {
   const entries = readdirSync(repo, { recursive: true, encoding: 'utf8' }).filter((entry) => !entry.startsWith('.git'));
@@ -71,7 +101,7 @@ test('the Saboteur attacks every inspected file: survivors are lit, a broken fil
   const tirion = fakeTirion(work, { breaks: ['source/b.js'] });
   const stateDir = join(work, 'state');
   const log = memoryLog();
-  const config = testConfig(repo, { tirionBin: tirion.bin, saboteur: { enabled: true, command: 'node' } });
+  const config = testConfig(repo, { tirionBin: tirion.bin, saboteur: { enabled: true, command: 'node', timeoutSeconds: 30 } });
 
   const summary = await runNight({ config, stateDir, log });
 

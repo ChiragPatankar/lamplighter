@@ -7,6 +7,8 @@ export interface SaboteurConfig {
   enabled: boolean;
   /** Command that runs one property test file in the target repo; the test file's path is appended. */
   command: string;
+  /** Wall-clock limit for the crew's run of the Saboteur's test, in seconds; then it is killed. */
+  timeoutSeconds: number;
 }
 
 /** The target repo and how to check it, read from lamplighter.config.json. */
@@ -44,7 +46,9 @@ const DEFAULTS = {
   timeoutSeconds: 900,
   saboteur: {
     enabled: true,
-    command: 'BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs',
+    // Mocha's default 2 s per test would fail a slow but correct property test.
+    command: 'BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --timeout 20000',
+    timeoutSeconds: 120,
   },
 };
 

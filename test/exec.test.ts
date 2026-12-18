@@ -18,6 +18,18 @@ test('execCommand captures output and exit code', async () => {
   assert.deepEqual(result, { exitCode: 3, stdout: 'out\n', stderr: 'err\n' });
 });
 
+test('execCommand kills a program and its children once the time limit passes', async () => {
+  const startedAt = Date.now();
+  const result = await execCommand('/bin/sh', ['-c', 'echo started; sleep 30 & sleep 30'], '.', { timeoutMs: 200 });
+  assert.equal(result.timedOut, true);
+  assert.equal(result.stdout, 'started\n');
+  assert.ok(Date.now() - startedAt < 5_000);
+});
+
+test('execCommand within its time limit reports no timeout', async () => {
+  assert.deepEqual(await execCommand('/bin/sh', ['-c', 'echo ok'], '.', { timeoutMs: 5_000 }), { exitCode: 0, stdout: 'ok\n', stderr: '' });
+});
+
 test('execCommand reports a missing program', async () => {
   const result = await execCommand('lamplighter-no-such-program', [], '.');
   assert.equal(result.exitCode, 127);

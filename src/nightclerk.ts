@@ -1,6 +1,7 @@
 import { tool, type JsonObject, type ToolDefinition } from '@future-agi/omega-core';
 import type { Crew, InspectionResult, LamplightResult, RecordResult, SabotageResult } from './crew.ts';
 import { commitAll, headMessage, headSha, resetWorkingTree, toTsPath } from './git.ts';
+import { learnFromFailure } from './lessons.ts';
 import { type LedgerFile, markFile, saveLedger } from './state.ts';
 
 export function commitMessage(path: string): string {
@@ -18,20 +19,38 @@ interface Failure {
   /** Not the file's fault (the provider was unavailable), so the attempt does not count. */
   deferred: boolean;
   reason: string;
+  /** The check that failed: an inspection check or "saboteur". */
+  check: string;
 }
 
 /** Why the file cannot be lit this attempt, or undefined when it can. */
 function failureOf(lamplight: LamplightResult, inspection: InspectionResult, sabotage?: SabotageResult): Failure | undefined {
   if (!inspection.passed) {
-    return { deferred: lamplight.outcome === 'provider_unavailable', reason: failureReason(lamplight, inspection) };
+    return {
+      deferred: lamplight.outcome === 'provider_unavailable',
+      reason: failureReason(lamplight, inspection),
+      check: inspection.failedCheck ?? 'inspection',
+    };
   }
   if (sabotage?.verdict === 'broken') {
-    return { deferred: false, reason: `The Saboteur found a behaviour difference: ${sabotage.reason ?? 'no counterexample given'}` };
+    return {
+      deferred: false,
+      reason: `The Saboteur found a behaviour difference: ${sabotage.reason ?? 'no counterexample given'}`,
+      check: 'saboteur',
+    };
   }
   if (sabotage?.verdict === 'provider_unavailable') {
-    return { deferred: true, reason: `saboteur: provider unavailable: ${sabotage.reason ?? 'no reason given'}` };
+    return { deferred: true, reason: `saboteur: provider unavailable: ${sabotage.reason ?? 'no reason given'}`, check: 'saboteur' };
   }
   return undefined;
+}
+
+/**
+ * Whether the failure says something about migrating code. A crash, timeout or workflow error of the
+ * Lamplighter does not; Tirion giving up with a reason does.
+ */
+function teaches(failure: Failure, lamplight: LamplightResult): boolean {
+  return !failure.deferred && (failure.check !== 'lamplight' || lamplight.outcome === 'gave_up');
 }
 
 /** The ledger's record of the Saboteur's verdict; a skipped attack leaves none. */
@@ -121,6 +140,10 @@ export async function record(
   }
   saveLedger(crew.stateDir, crew.ledger);
   crew.log.event('nightclerk', 'record', { ...result });
+  // After the ledger is saved, so a slow or failing lesson writer cannot cost the record.
+  if (failure && teaches(failure, lamplight)) {
+    await learnFromFailure(crew, { path, failedCheck: failure.check, failure: failure.reason });
+  }
   return result;
 }
 

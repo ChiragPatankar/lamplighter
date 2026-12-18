@@ -4,5 +4,9 @@
   "exclude": ["source/index.js"],
   "typecheck": "npm run typecheck",
   "test": "BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --reporter dot 'test/*.js'",
-  "saboteur": { "enabled": true }
+  "saboteur": {
+    "enabled": true,
+    "command": "BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --timeout 20000",
+    "timeoutSeconds": 120
+  }
 }

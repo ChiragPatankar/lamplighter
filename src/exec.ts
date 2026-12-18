@@ -4,24 +4,60 @@ export interface CommandResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  /** Set when the program was killed for running past its time limit. */
+  timedOut?: boolean;
+}
+
+export interface ExecOptions {
+  /** Kill the program and everything it started after this long. */
+  timeoutMs?: number;
 }
 
 /** Runs a program without a shell; injectable so the agents can be tested with fake results. */
-export type Exec = (file: string, args: readonly string[], cwd: string) => Promise<CommandResult>;
+export type Exec = (file: string, args: readonly string[], cwd: string, options?: ExecOptions) => Promise<CommandResult>;
 
-export const execCommand: Exec = (file, args, cwd) =>
+/** How long a killed program's output pipes get to close before the result is given without them. */
+const KILL_SETTLE_MS = 2_000;
+
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
+}
+
+export const execCommand: Exec = (file, args, cwd, options = {}) =>
   new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const { timeoutMs } = options;
+    // With a time limit the program leads its own process group, so the kill reaches its children too.
+    const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: timeoutMs !== undefined });
     let stdout = '';
     let stderr = '';
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const finish = (result: CommandResult) => {
+      clearTimeout(timer);
+      resolve(timedOut ? { ...result, timedOut } : result);
+    };
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        killGroup(child.pid);
+        timer = setTimeout(() => finish({ exitCode: 137, stdout, stderr }), KILL_SETTLE_MS);
+      }, timeoutMs);
+    }
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString();
     });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();
     });
-    child.on('error', (error) => resolve({ exitCode: 127, stdout, stderr: `${stderr}${error.message}` }));
-    child.on('close', (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
+    child.on('error', (error) => finish({ exitCode: 127, stdout, stderr: `${stderr}${error.message}` }));
+    child.on('close', (code) => finish({ exitCode: code ?? 1, stdout, stderr }));
   });
 
 /**
@@ -41,8 +77,8 @@ export function sleepBlocking(ms: number): Promise<void> {
 }
 
 /** Runs a configured command line (from lamplighter.config.json) through /bin/sh. */
-export function runShell(exec: Exec, command: string, cwd: string): Promise<CommandResult> {
-  return exec('/bin/sh', ['-c', command], cwd);
+export function runShell(exec: Exec, command: string, cwd: string, options?: ExecOptions): Promise<CommandResult> {
+  return exec('/bin/sh', ['-c', command], cwd, options);
 }
 
 const NOISE_LINE = [

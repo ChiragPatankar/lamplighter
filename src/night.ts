@@ -3,6 +3,7 @@ import { type Crew, DEFAULT_EFFORT, DEFAULT_MODEL, type RecordResult } from './c
 import { combinedOutput, type Exec, excerpt, execCommand } from './exec.ts';
 import { push } from './git.ts';
 import { sweepStaleTirion } from './lamplighter.ts';
+import type { CrewLessons } from './lessons.ts';
 import type { NightLog } from './log.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
@@ -22,6 +23,8 @@ export interface NightOptions {
   effort?: string;
   /** Push the target repo after every lit file. */
   push?: boolean;
+  /** Where the crew keeps and finds its lessons; without them it does not learn. */
+  lessons?: CrewLessons;
   exec?: Exec;
   clock?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -152,6 +155,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     model: options.model ?? DEFAULT_MODEL,
     effort: options.effort ?? DEFAULT_EFFORT,
     clock,
+    lessons: options.lessons,
   };
   const deadline = options.hours === undefined ? Infinity : clock().getTime() + options.hours * HOUR_MS;
   const remainingMs = () => deadline - clock().getTime();

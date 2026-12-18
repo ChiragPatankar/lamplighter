@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import type { LamplighterConfig } from '../src/config.ts';
 import type { Crew } from '../src/crew.ts';
 import { execCommand, type Exec } from '../src/exec.ts';
+import { type CrewLessons, LessonBook, type LessonRequest, type LessonWriter } from '../src/lessons.ts';
 import type { AgentName, NightLog } from '../src/log.ts';
 import { createLedger, type Ledger } from '../src/state.ts';
 
@@ -57,9 +58,22 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
     maxAttempts: 2,
     timeoutSeconds: 60,
     // Off unless a test turns it on; a fake Saboteur's tests are plain Node scripts.
-    saboteur: { enabled: false, command: 'node' },
+    saboteur: { enabled: false, command: 'node', timeoutSeconds: 30 },
     ...overrides,
   };
+}
+
+/** A lesson writer that answers every failure with `reply`, and the requests it was given. */
+export function fakeLessons(
+  stateDir: string,
+  reply: string | ((request: LessonRequest) => Promise<string>),
+): CrewLessons & { requests: LessonRequest[] } {
+  const requests: LessonRequest[] = [];
+  const writer: LessonWriter = async (request) => {
+    requests.push(request);
+    return typeof reply === 'string' ? reply : reply(request);
+  };
+  return { book: new LessonBook(join(stateDir, 'lessons.json')), writer, requests };
 }
 
 export interface MemoryLog extends NightLog {
@@ -101,6 +115,8 @@ export interface FakeTirion {
   heartbeatFile: string;
   /** One line per Saboteur call: the path it attacked. */
   sabotageCallsFile: string;
+  /** One JSON line per migration call: the full task Tirion was given. */
+  tasksFile: string;
 }
 
 export interface FakeTirionOptions {
@@ -125,6 +141,7 @@ export function fakeTirion(dir: string, options: FakeTirionOptions = {}): FakeTi
   const sabotageCallsFile = join(dir, 'saboteur-calls.log');
   const pidFile = join(dir, 'tirion-hang.pid');
   const heartbeatFile = join(dir, 'tirion-heartbeat.log');
+  const tasksFile = join(dir, 'tirion-tasks.jsonl');
   const marker = join(dir, 'tirion-hung');
   const script = `#!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -147,6 +164,7 @@ if (task.startsWith('You are the Saboteur')) {
 const path = task.match(/TypeScript: (.+)\\.$/m)[1];
 const retry = task.includes('A previous attempt failed') ? ' retry' : '';
 appendFileSync(${JSON.stringify(callsFile)}, path + retry + '\\n');
+appendFileSync(${JSON.stringify(tasksFile)}, JSON.stringify(task) + '\\n');
 if (${JSON.stringify(options.providerDownOnce ?? false)} && !existsSync(${JSON.stringify(marker)})) {
   writeFileSync(${JSON.stringify(marker)}, '');
   process.exit(75);
@@ -165,5 +183,5 @@ if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.str
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
-  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile };
+  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile, tasksFile };
 }
