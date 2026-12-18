@@ -42,10 +42,19 @@ export function tirionMarker(runId: string): string {
   return `[lamplighter:${runId}]`;
 }
 
-export function tirionArgs(options: { runId: string; timeoutSeconds: number; model: string; effort: string }): string[] {
+export interface TirionArgsOptions {
+  runId: string;
+  timeoutSeconds: number;
+  model: string;
+  effort: string;
+  /** The one-line prompt; the task itself comes on standard input. */
+  prompt?: string;
+}
+
+export function tirionArgs(options: TirionArgsOptions): string[] {
   return [
     '--prompt',
-    `${tirionMarker(options.runId)} ${TIRION_PROMPT}`,
+    `${tirionMarker(options.runId)} ${options.prompt ?? TIRION_PROMPT}`,
     '--format',
     'result-json',
     '--timeout',
@@ -243,6 +252,32 @@ export async function sweepStaleTirion(crew: Crew, options: StopOptions = {}): P
   }
 }
 
+export interface TirionTask {
+  /** The full instructions, given on standard input. */
+  task: string;
+  prompt: string;
+  /** The crew member running Tirion, e.g. "lamplighter" or "saboteur". */
+  agentId: string;
+}
+
+/**
+ * Runs Tirion headless in the target repo, tagged with the run's marker. Only the user identity reaches it:
+ * the sandbox keeps `inheritEnv: false`. Call sweepStaleTirion first, so two Tirions never share the tree.
+ */
+export async function runTirion(crew: Crew, { task, prompt, agentId }: TirionTask): Promise<TirionRun> {
+  const { config } = crew;
+  const profile = createShellSubagentProfile({
+    id: 'tirion',
+    name: 'Tirion',
+    command: config.tirionBin,
+    args: tirionArgs({ runId: crew.ledger.run.id, timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort, prompt }),
+    timeoutMs: config.timeoutSeconds * 1000 + KILL_GRACE_MS,
+    env: identityEnv(),
+  });
+  const sandbox = new LocalSandbox({ mode: 'local', root: config.repo, inheritEnv: false });
+  return new CommandSubagentRunner().run({ task, profile, sandbox, parent: { agentId } });
+}
+
 /** One attempt at one file: stop any leftover Tirion, reset the tree (so a re-run after a crash starts clean), then run Tirion. */
 export async function lamplight(crew: Crew, path: string): Promise<LamplightResult> {
   const { config, log } = crew;
@@ -255,16 +290,7 @@ export async function lamplight(crew: Crew, path: string): Promise<LamplightResu
   const task = buildTask({ path, typecheck: config.typecheck, test: config.test, retryReason: file?.inspectionFailure });
   log.line('lamplighter', `lighting ${path} (attempt ${file?.attempts ?? 1})`);
 
-  const profile = createShellSubagentProfile({
-    id: 'tirion',
-    name: 'Tirion',
-    command: config.tirionBin,
-    args: tirionArgs({ runId: crew.ledger.run.id, timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort }),
-    timeoutMs: config.timeoutSeconds * 1000 + KILL_GRACE_MS,
-    env: identityEnv(),
-  });
-  const sandbox = new LocalSandbox({ mode: 'local', root: config.repo, inheritEnv: false });
-  const run = await new CommandSubagentRunner().run({ task, profile, sandbox, parent: { agentId: 'lamplighter' } });
+  const run = await runTirion(crew, { task, prompt: TIRION_PROMPT, agentId: 'lamplighter' });
 
   const result = parseTirionRun(run, Date.now() - startedAt);
   log.line('lamplighter', `${path}: ${result.outcome}${result.reason ? ` (${result.reason})` : ''}`);

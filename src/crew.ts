@@ -37,6 +37,15 @@ export type InspectionResult = {
   reason?: string;
 };
 
+/** The Saboteur's verdict, reached by running its property test itself rather than taking its word. */
+export type SabotageVerdict = 'survived' | 'broken' | 'unchallenged' | 'skipped' | 'provider_unavailable';
+
+export type SabotageResult = {
+  verdict: SabotageVerdict;
+  reason?: string;
+  durationMs: number;
+};
+
 /** The ledger status the Night Clerk gave the file. */
 export type RecordResult = {
   path: string;

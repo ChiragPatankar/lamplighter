@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+/** The Saboteur's settings (the `saboteur` section). */
+export interface SaboteurConfig {
+  /** Attack every file that passes inspection; `--no-saboteur` turns it off for a shift. */
+  enabled: boolean;
+  /** Command that runs one property test file in the target repo; the test file's path is appended. */
+  command: string;
+}
+
 /** The target repo and how to check it, read from lamplighter.config.json. */
 export interface LamplighterConfig {
   /** Absolute path to the target repo. */
@@ -18,7 +26,10 @@ export interface LamplighterConfig {
   maxAttempts: number;
   /** Wall-clock limit for one Tirion run, in seconds. */
   timeoutSeconds: number;
+  saboteur: SaboteurConfig;
 }
+
+type RawConfig = Partial<Omit<LamplighterConfig, 'saboteur'>> & { saboteur?: Partial<SaboteurConfig> };
 
 export const DEFAULT_CONFIG_FILE = 'lamplighter.config.json';
 
@@ -31,6 +42,10 @@ const DEFAULTS = {
   tirionBin: 'tirion',
   maxAttempts: 2,
   timeoutSeconds: 900,
+  saboteur: {
+    enabled: true,
+    command: 'BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs',
+  },
 };
 
 /** Reads the config file; relative `repo` paths resolve against the file's directory. */
@@ -38,10 +53,11 @@ export function loadConfig(
   configPath: string = DEFAULT_CONFIG_FILE,
   env: NodeJS.ProcessEnv = process.env,
 ): LamplighterConfig {
-  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as Partial<LamplighterConfig>;
+  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as RawConfig;
   const merged = { ...DEFAULTS, ...raw };
   return {
     ...merged,
+    saboteur: { ...DEFAULTS.saboteur, ...raw.saboteur },
     repo: resolve(dirname(resolve(configPath)), merged.repo),
     tirionBin: env.LAMPLIGHTER_TIRION_BIN ?? merged.tirionBin,
   };

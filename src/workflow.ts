@@ -18,6 +18,7 @@ import type { Crew, RecordResult } from './crew.ts';
 import { createInspectTool } from './inspector.ts';
 import { createLamplightTool } from './lamplighter.ts';
 import { createRecordTool, record } from './nightclerk.ts';
+import { createSabotageTool, discardSnapshot } from './saboteur.ts';
 import { markFile, saveLedger } from './state.ts';
 
 export const CHECKPOINT_FILE = 'checkpoint.json';
@@ -57,7 +58,7 @@ export function deleteCheckpoint(stateDir: string): void {
 }
 
 /** The crew's steps for one file, in the order they run (one per superstep). */
-export const CREW_STEPS = ['lamplight', 'inspect', 'record'] as const;
+export const CREW_STEPS = ['lamplight', 'inspect', 'sabotage', 'record'] as const;
 
 export function buildFileWorkflow(): AgentWorkflow {
   return defineWorkflow({
@@ -67,11 +68,13 @@ export function buildFileWorkflow(): AgentWorkflow {
       inputStep(),
       toolStep('lamplight', 'lamplight', { arguments: { path: '{{input.path}}' } }),
       toolStep('inspect', 'inspect', { arguments: { path: '{{input.path}}', lamplight: '{{nodes.lamplight.content}}' } }),
+      toolStep('sabotage', 'sabotage', { arguments: { path: '{{input.path}}', inspection: '{{nodes.inspect.content}}' } }),
       toolStep('record', 'record', {
         arguments: {
           path: '{{input.path}}',
           lamplight: '{{nodes.lamplight.content}}',
           inspection: '{{nodes.inspect.content}}',
+          sabotage: '{{nodes.sabotage.content}}',
         },
       }),
       outputStep('final', { inputFrom: 'nodes.record.content' }),
@@ -83,6 +86,7 @@ function createRunner(crew: Crew, path: string): AgentWorkflowRunner {
   const tools = new ToolRegistry();
   tools.register(createLamplightTool(crew));
   tools.register(createInspectTool(crew));
+  tools.register(createSabotageTool(crew));
   tools.register(createRecordTool(crew));
   const runtime = new OmegaRuntime({ tools, providers: new ProviderRegistry() });
   return new AgentWorkflowRunner({
@@ -126,6 +130,8 @@ export async function runFile(crew: Crew, path: string): Promise<RecordResult> {
     });
   }
   saveLedger(crew.stateDir, crew.ledger);
+  // The file is migrated afresh, so an attack a crash cut short no longer applies.
+  discardSnapshot(crew.stateDir);
   const output = await createRunner(crew, path).run(buildFileWorkflow(), { input: { path } });
   return finish(crew, path, output);
 }

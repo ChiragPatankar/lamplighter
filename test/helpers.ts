@@ -56,6 +56,8 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
     tirionBin: 'tirion',
     maxAttempts: 2,
     timeoutSeconds: 60,
+    // Off unless a test turns it on; a fake Saboteur's tests are plain Node scripts.
+    saboteur: { enabled: false, command: 'node' },
     ...overrides,
   };
 }
@@ -97,6 +99,15 @@ export interface FakeTirion {
   pidFile: string;
   /** The hanging process appends a line here every 50 ms until it is stopped. */
   heartbeatFile: string;
+  /** One line per Saboteur call: the path it attacked. */
+  sabotageCallsFile: string;
+}
+
+export interface FakeTirionOptions {
+  hangOn?: string;
+  providerDownOnce?: boolean;
+  /** Paths the fake Saboteur breaks: its test prints a counterexample and fails. Every other file survives. */
+  breaks?: string[];
 }
 
 /**
@@ -105,17 +116,34 @@ export interface FakeTirion {
  * `heartbeatFile` like a Tirion still at work, and keeps going if its parent is killed; with
  * `providerDownOnce`, the first call exits 75 as if the provider were unreachable. A retry
  * (a task that names a previous failure) is recorded as `<path> retry`.
+ * Given the Saboteur's task instead, it writes a test (a plain Node script) that passes when the old copy
+ * is in place, or fails with a counterexample for a path in `breaks`.
  */
-export function fakeTirion(dir: string, options: { hangOn?: string; providerDownOnce?: boolean } = {}): FakeTirion {
+export function fakeTirion(dir: string, options: FakeTirionOptions = {}): FakeTirion {
   const bin = join(dir, 'fake-tirion.mjs');
   const callsFile = join(dir, 'tirion-calls.log');
+  const sabotageCallsFile = join(dir, 'saboteur-calls.log');
   const pidFile = join(dir, 'tirion-hang.pid');
   const heartbeatFile = join(dir, 'tirion-heartbeat.log');
   const marker = join(dir, 'tirion-hung');
   const script = `#!/usr/bin/env node
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
 const task = readFileSync(0, 'utf8');
+if (task.startsWith('You are the Saboteur')) {
+  const path = task.match(/crew\\. (.+) was just migrated to /)[1];
+  const oldCopy = task.match(/The old implementation is at (.+)\\. Your job/)[1];
+  const testFile = task.match(/test file at (\\S+) in the same/)[1];
+  appendFileSync(${JSON.stringify(sabotageCallsFile)}, path + '\\n');
+  const broken = ${JSON.stringify(options.breaks ?? [])}.includes(path);
+  mkdirSync(dirname(testFile), { recursive: true });
+  writeFileSync(testFile, broken
+    ? "console.log('Property failed after 3 tests');\\nconsole.log('  Counterexample: [-1]');\\nprocess.exit(1);\\n"
+    : 'process.exit(require("node:fs").existsSync(' + JSON.stringify(oldCopy) + ') ? 0 : 2);\\n');
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: broken ? 'BROKEN: [-1]' : 'SURVIVED' }));
+  process.exit(0);
+}
 const path = task.match(/TypeScript: (.+)\\.$/m)[1];
 const retry = task.includes('A previous attempt failed') ? ' retry' : '';
 appendFileSync(${JSON.stringify(callsFile)}, path + retry + '\\n');
@@ -137,5 +165,5 @@ if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.str
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
-  return { bin, callsFile, pidFile, heartbeatFile };
+  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile };
 }

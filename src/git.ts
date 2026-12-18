@@ -44,6 +44,27 @@ function unquote(path: string): string {
   return path.startsWith('"') && path.endsWith('"') ? (JSON.parse(path) as string) : path;
 }
 
+/** A file's content at HEAD. */
+export async function showHead(exec: Exec, repo: string, path: string): Promise<string> {
+  return gitOrThrow(exec, repo, ['show', `HEAD:${path}`]);
+}
+
+/** Of `paths`, those tracked at HEAD. */
+export async function trackedAtHead(exec: Exec, repo: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) {
+    return [];
+  }
+  const stdout = await gitOrThrow(exec, repo, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...paths]);
+  return stdout.split('\0').filter((path) => path !== '');
+}
+
+/** Puts tracked files back to their HEAD content, in the index and the working tree. */
+export async function checkoutFromHead(exec: Exec, repo: string, paths: readonly string[]): Promise<void> {
+  if (paths.length > 0) {
+    await gitOrThrow(exec, repo, ['checkout', 'HEAD', '--', ...paths]);
+  }
+}
+
 export async function headMessage(exec: Exec, repo: string): Promise<string> {
   return (await gitOrThrow(exec, repo, ['log', '-1', '--format=%B'])).trim();
 }

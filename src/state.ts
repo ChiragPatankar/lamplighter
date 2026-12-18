@@ -19,6 +19,9 @@ export interface LedgerFile {
   reason?: string;
   /** Why the last attempt failed inspection; the next attempt's task includes it. */
   inspectionFailure?: string;
+  /** The Saboteur's verdict on the last attempt that passed inspection. */
+  sabotage?: 'survived' | 'broken' | 'unchallenged';
+  sabotageReason?: string;
   commit?: string;
   startedAt?: string;
   finishedAt?: string;

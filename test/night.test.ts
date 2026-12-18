@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
@@ -8,7 +8,7 @@ import { LOG_FILE } from '../src/log.ts';
 import { nextBreakMinutes, runNight } from '../src/night.ts';
 import { loadLedger } from '../src/state.ts';
 import { CHECKPOINT_FILE, describeResume } from '../src/workflow.ts';
-import { commitSubjects, fakeTirion, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
+import { commitSubjects, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CLI = join(ROOT, 'src/cli.ts');
@@ -56,6 +56,41 @@ test('a file that keeps failing inspection is retried with the reason, then held
   assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/b.js retry', 'source/c.js']);
   const held = loadLedger(join(work, 'state'))?.files.find((file) => file.path === 'source/b.js');
   assert.deepEqual([held?.status, held?.attempts, held?.reason], ['held', 2, 'test failed: b is broken']);
+});
+
+/** No old copy or generated test left anywhere in the repo, on disk or in its history. */
+function assertNoSaboteurLeftovers(repo: string): void {
+  const entries = readdirSync(repo, { recursive: true, encoding: 'utf8' }).filter((entry) => !entry.startsWith('.git'));
+  assert.deepEqual(entries.filter((entry) => entry.includes('__lamplighter_old__') || entry.includes('__saboteur__')), []);
+  assert.doesNotMatch(git(repo, 'log', '--all', '--name-only', '--format='), /__lamplighter_old__|__saboteur__/);
+}
+
+test('the Saboteur attacks every inspected file: survivors are lit, a broken file is retried then held', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work, { breaks: ['source/b.js'] });
+  const stateDir = join(work, 'state');
+  const log = memoryLog();
+  const config = testConfig(repo, { tirionBin: tirion.bin, saboteur: { enabled: true, command: 'node' } });
+
+  const summary = await runNight({ config, stateDir, log });
+
+  assert.deepEqual(summary.counts, { pending: 0, in_progress: 0, lit: 2, held: 1, deferred: 0 });
+  assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/b.js retry', 'source/c.js']);
+  assert.deepEqual(calls(tirion.sabotageCallsFile), ['source/a.js', 'source/b.js', 'source/b.js', 'source/c.js']);
+  assert.deepEqual(commitSubjects(repo), [LIT_ALL[0], LIT_ALL[2], LIT_ALL[3]]);
+  const ledger = loadLedger(stateDir);
+  assert.deepEqual(ledger?.files.map((file) => [file.path, file.status, file.attempts, file.sabotage]), [
+    ['source/a.js', 'lit', 1, 'survived'],
+    ['source/b.js', 'held', 2, 'broken'],
+    ['source/c.js', 'lit', 1, 'survived'],
+  ]);
+  assert.equal(ledger?.files[1].reason, 'The Saboteur found a behaviour difference: Counterexample: [-1]');
+  assert.ok(log.lines.includes('[saboteur] attacking source/a.ts'));
+  assert.ok(log.lines.includes('[saboteur] source/a.ts survived 200 random inputs'));
+  assert.ok(log.lines.includes('[saboteur] broke source/b.ts: Counterexample: [-1]'));
+  assert.equal(git(repo, 'status', '--porcelain', '--untracked-files=all'), '');
+  assertNoSaboteurLeftovers(repo);
 });
 
 test('the crew takes a break when the provider is unavailable, then carries on', async () => {
@@ -106,6 +141,10 @@ test('describeResume names the step and the steps it skips', () => {
     describeResume(checkpoint(['input', 'lamplight'], ['inspect'])),
     'at step inspect (skipping lamplight: already done)',
   );
+  assert.equal(
+    describeResume(checkpoint(['input', 'lamplight', 'inspect'], ['sabotage'])),
+    'at step sabotage (skipping lamplight, inspect: already done)',
+  );
 });
 
 // --- Pulling the plug: the night runs in a child process that is killed with SIGKILL. ---
@@ -120,13 +159,15 @@ function plugSetup(overrides: Record<string, unknown> = {}): PlugSetup {
   const repo = gitRepo();
   const work = tempDir('plug');
   const configPath = join(work, 'lamplighter.config.json');
-  const config = { repo, include: ['source'], exclude: [], typecheck: 'true', test: 'true', ...overrides };
+  // The Saboteur attacks every file; its fake tests are plain Node scripts.
+  const saboteur = { enabled: true, command: 'node' };
+  const config = { repo, include: ['source'], exclude: [], typecheck: 'true', test: 'true', saboteur, ...overrides };
   writeFileSync(configPath, JSON.stringify(config));
   return { repo, work, configPath };
 }
 
-function startNight({ work, configPath }: PlugSetup, tirionBin: string): ChildProcess {
-  const args = ['--import', 'tsx', CLI, 'night', '--config', configPath];
+function startNight({ work, configPath }: PlugSetup, tirionBin: string, extraArgs: string[] = []): ChildProcess {
+  const args = ['--import', 'tsx', CLI, 'night', '--config', configPath, ...extraArgs];
   args.push('--state-dir', join(work, 'state'), '--runs-dir', join(work, 'runs'));
   return spawn(process.execPath, args, {
     cwd: ROOT,
@@ -218,6 +259,8 @@ test('pulling the plug while Tirion works on file 2 stops the leftover Tirion an
   assert.deepEqual(ledger?.files.map((file) => [file.status, file.attempts]), [['lit', 1], ['lit', 1], ['lit', 1]]);
   assert.match(nightLog(setup.work), /\[crew\] resumed source\/b\.js at step lamplight\n/);
   assert.match(nightLog(setup.work), /\[crew\] shift started: 3 planned, 1 lit, 0 held, resuming at file 2\n/);
+  assert.deepEqual(calls(tirion.sabotageCallsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
+  assertNoSaboteurLeftovers(setup.repo);
 });
 
 test('pulling the plug during inspection resumes at inspect without running Tirion again', async () => {
@@ -241,4 +284,16 @@ test('pulling the plug during inspection resumes at inspect without running Tiri
   assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
   assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
   assert.match(nightLog(setup.work), /\[crew\] resumed source\/b\.js at step inspect \(skipping lamplight: already done\)\n/);
+  assertNoSaboteurLeftovers(setup.repo);
+});
+
+test('--no-saboteur lights files without attacking them', async () => {
+  const setup = plugSetup();
+  const tirion = fakeTirion(setup.work, { breaks: ['source/a.js', 'source/b.js', 'source/c.js'] });
+
+  assert.equal(await exited(startNight(setup, tirion.bin, ['--no-saboteur'])), 0);
+
+  assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
+  assert.equal(existsSync(tirion.sabotageCallsFile), false);
+  assert.doesNotMatch(nightLog(setup.work), /\[saboteur\]/);
 });

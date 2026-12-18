@@ -1,5 +1,5 @@
 import { tool, type JsonObject, type ToolDefinition } from '@future-agi/omega-core';
-import type { Crew, InspectionResult, LamplightResult, RecordResult } from './crew.ts';
+import type { Crew, InspectionResult, LamplightResult, RecordResult, SabotageResult } from './crew.ts';
 import { commitAll, headMessage, headSha, resetWorkingTree, toTsPath } from './git.ts';
 import { type LedgerFile, markFile, saveLedger } from './state.ts';
 
@@ -12,6 +12,35 @@ function failureReason(lamplight: LamplightResult, inspection: InspectionResult)
     return `${lamplight.outcome.replaceAll('_', ' ')}: ${inspection.reason ?? 'no reason given'}`;
   }
   return `${inspection.failedCheck ?? 'inspection'} failed: ${inspection.reason ?? 'no reason given'}`;
+}
+
+interface Failure {
+  /** Not the file's fault (the provider was unavailable), so the attempt does not count. */
+  deferred: boolean;
+  reason: string;
+}
+
+/** Why the file cannot be lit this attempt, or undefined when it can. */
+function failureOf(lamplight: LamplightResult, inspection: InspectionResult, sabotage?: SabotageResult): Failure | undefined {
+  if (!inspection.passed) {
+    return { deferred: lamplight.outcome === 'provider_unavailable', reason: failureReason(lamplight, inspection) };
+  }
+  if (sabotage?.verdict === 'broken') {
+    return { deferred: false, reason: `The Saboteur found a behaviour difference: ${sabotage.reason ?? 'no counterexample given'}` };
+  }
+  if (sabotage?.verdict === 'provider_unavailable') {
+    return { deferred: true, reason: `saboteur: provider unavailable: ${sabotage.reason ?? 'no reason given'}` };
+  }
+  return undefined;
+}
+
+/** The ledger's record of the Saboteur's verdict; a skipped attack leaves none. */
+function sabotageFields(sabotage?: SabotageResult): Pick<LedgerFile, 'sabotage' | 'sabotageReason'> {
+  const verdict = sabotage?.verdict;
+  if (verdict === 'survived' || verdict === 'broken' || verdict === 'unchallenged') {
+    return { sabotage: verdict, sabotageReason: sabotage?.reason };
+  }
+  return { sabotage: undefined, sabotageReason: undefined };
 }
 
 function elapsedMs(file: LedgerFile, now: Date): number | undefined {
@@ -64,12 +93,16 @@ function recordFailure(crew: Crew, file: LedgerFile, reason: string, now: Date):
   return { path: file.path, status, reason };
 }
 
-/** Commits a file that passed inspection or puts the tree back, then records the outcome in the ledger. */
+/**
+ * Commits a file that passed inspection and survived the Saboteur (or went unchallenged), or puts the tree
+ * back, then records the outcome in the ledger.
+ */
 export async function record(
   crew: Crew,
   path: string,
   lamplight: LamplightResult,
   inspection: InspectionResult,
+  sabotage?: SabotageResult,
 ): Promise<RecordResult> {
   const file = markFile(crew.ledger, path, {});
   if (file.status !== 'in_progress') {
@@ -77,27 +110,39 @@ export async function record(
     return { path, status: file.status, reason: file.reason };
   }
   const now = crew.clock();
+  markFile(crew.ledger, path, sabotageFields(sabotage));
+  const failure = failureOf(lamplight, inspection, sabotage);
   let result: RecordResult;
-  if (inspection.passed) {
-    result = await recordLit(crew, file, now);
-  } else {
+  if (failure) {
     await resetWorkingTree(crew.exec, crew.config.repo, crew.config.include);
-    result =
-      lamplight.outcome === 'provider_unavailable'
-        ? recordDeferred(crew, file, failureReason(lamplight, inspection))
-        : recordFailure(crew, file, failureReason(lamplight, inspection), now);
+    result = failure.deferred ? recordDeferred(crew, file, failure.reason) : recordFailure(crew, file, failure.reason, now);
+  } else {
+    result = await recordLit(crew, file, now);
   }
   saveLedger(crew.stateDir, crew.ledger);
   crew.log.event('nightclerk', 'record', { ...result });
   return result;
 }
 
+type RecordInput = {
+  path: string;
+  lamplight: JsonObject;
+  inspection: JsonObject;
+  sabotage: JsonObject;
+};
+
 export function createRecordTool(crew: Crew): ToolDefinition {
   return tool({
     name: 'record',
     description: 'Commits a lit file or resets a failed attempt, and records the outcome in the ledger.',
-    inputSchema: { path: 'string', lamplight: { type: 'object' }, inspection: { type: 'object' } },
-    execute: async ({ path, lamplight, inspection }: { path: string; lamplight: JsonObject; inspection: JsonObject }) =>
-      record(crew, path, lamplight as unknown as LamplightResult, inspection as unknown as InspectionResult),
+    inputSchema: { path: 'string', lamplight: { type: 'object' }, inspection: { type: 'object' }, sabotage: { type: 'object' } },
+    execute: async ({ path, lamplight, inspection, sabotage }: RecordInput) =>
+      record(
+        crew,
+        path,
+        lamplight as unknown as LamplightResult,
+        inspection as unknown as InspectionResult,
+        sabotage as unknown as SabotageResult,
+      ),
   }) as ToolDefinition;
 }

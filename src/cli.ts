@@ -9,7 +9,7 @@ import { loadLedger, summarize } from './state.ts';
 
 const USAGE = `Usage:
   tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
-                       [--model M] [--effort E] [--push] [--state-dir state] [--runs-dir runs]
+                       [--model M] [--effort E] [--push] [--no-saboteur] [--state-dir state] [--runs-dir runs]
   tsx src/cli.ts status [--state-dir state]`;
 
 const OPTIONS = {
@@ -20,6 +20,7 @@ const OPTIONS = {
   model: { type: 'string', default: DEFAULT_MODEL },
   effort: { type: 'string', default: DEFAULT_EFFORT },
   push: { type: 'boolean', default: false },
+  saboteur: { type: 'boolean', default: true },
   'state-dir': { type: 'string', default: 'state' },
   'runs-dir': { type: 'string', default: 'runs' },
 } as const;
@@ -27,7 +28,7 @@ const OPTIONS = {
 type Values = ReturnType<typeof parse>['values'];
 
 function parse() {
-  return parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true });
+  return parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true, allowNegative: true });
 }
 
 function parseNumber(name: string, value: string | undefined): number | undefined {
@@ -60,8 +61,12 @@ async function stopRunningTirion(stateDir: string, log: NightLog): Promise<void>
 }
 
 async function night(values: Values): Promise<void> {
+  const config = loadConfig(values.config);
+  if (!values.saboteur) {
+    config.saboteur = { ...config.saboteur, enabled: false };
+  }
   const options = {
-    config: loadConfig(values.config),
+    config,
     stateDir: values['state-dir'],
     maxFiles: parseNumber('max-files', values['max-files']),
     hours: parseNumber('hours', values.hours),
