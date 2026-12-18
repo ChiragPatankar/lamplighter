@@ -99,6 +99,25 @@ test('the lesson book recalls relevant lessons above the minimum score, with the
   assert.deepEqual(await lessons.recall('banana spaceship'), []);
 });
 
+test('the lesson book lists every lesson, oldest first, with its tags and the file that taught it', async () => {
+  const file = join(tempDir('lessons'), 'lessons.json');
+  const lessons = new LessonBook(file);
+  await lessons.add({ text: CURRY, tags: ['curry'] }, REQUEST);
+  await lessons.add({ text: EXPORTS, tags: ['exports', 'cjs'] }, { ...REQUEST, path: 'source/always.js', failedCheck: 'test' });
+
+  const listed = await new LessonBook(file).list();
+
+  assert.deepEqual(
+    listed.map(({ text, tags, learnedFrom, failedCheck }) => ({ text, tags, learnedFrom, failedCheck })),
+    [
+      { text: CURRY, tags: ['curry'], learnedFrom: 'source/adjust.js', failedCheck: 'typecheck' },
+      { text: EXPORTS, tags: ['exports', 'cjs'], learnedFrom: 'source/always.js', failedCheck: 'test' },
+    ],
+  );
+  assert.ok(listed.every((lesson) => lesson.id !== '' && !Number.isNaN(Date.parse(lesson.learnedAt))));
+  assert.deepEqual(await book().list(), []);
+});
+
 test('the Night Clerk learns a lesson from a failure', async () => {
   const crew = testCrew(testConfig(gitRepo()));
   const lessons = fakeLessons(crew.stateDir, `<think>hmm</think>{"lesson": "${CURRY}", "tags": ["curry", "generics"]}`);

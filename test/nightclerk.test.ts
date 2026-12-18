@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { InspectionResult, LamplightResult, SabotageResult } from '../src/crew.ts';
 import { commitMessage, record } from '../src/nightclerk.ts';
 import { loadLedger, markFile } from '../src/state.ts';
-import { commitSubjects, fakeLessons, git, gitRepo, testConfig, testCrew, writeFiles } from './helpers.ts';
+import { LEDGER_HTML, LEDGER_MD } from '../src/morning.ts';
+import { commitSubjects, fakeLessons, git, gitRepo, tempDir, testConfig, testCrew, writeFiles } from './helpers.ts';
 
 const DONE: LamplightResult = { outcome: 'done', durationMs: 1 };
 const PASSED: InspectionResult = { passed: true };
@@ -32,6 +33,32 @@ test('commits a passed file and marks it lit', async () => {
   assert.equal(saved?.status, 'lit');
   assert.equal(saved?.commit, result.commit);
   assert.equal(typeof saved?.durationMs, 'number');
+});
+
+test('rewrites the Morning Ledger after recording a file, lesson included', async () => {
+  const { crew } = migratedCrew();
+  crew.runsDir = join(tempDir('runs'), 'runs');
+  crew.lessons = fakeLessons(crew.stateDir, '{"lesson": "Give curried functions overloads.", "tags": ["curry"]}');
+
+  await record(crew, 'source/a.js', DONE, TYPE_ERROR);
+
+  const markdown = readFileSync(join(crew.runsDir, LEDGER_MD), 'utf8');
+  assert.ok(markdown.startsWith('# Overnight, the crew lit 0 of 3 lamps.'));
+  assert.ok(markdown.includes('1. Give curried functions overloads.'));
+  assert.ok(markdown.includes('taught by `source/a.js` (typecheck)'));
+  assert.ok(readFileSync(join(crew.runsDir, LEDGER_HTML), 'utf8').includes('<h1>Overnight, the crew lit 0 of 3 lamps.</h1>'));
+});
+
+test('a Morning Ledger that cannot be written is logged and the record still stands', async () => {
+  const { crew } = migratedCrew();
+  const notADir = join(tempDir('runs'), 'file');
+  writeFileSync(notADir, '');
+  crew.runsDir = notADir;
+
+  const result = await record(crew, 'source/a.js', DONE, PASSED);
+
+  assert.equal(result.status, 'lit');
+  assert.match(crew.log.lines.at(-1) ?? '', /^\[nightclerk\] could not write the Morning Ledger: /);
 });
 
 test('does not commit twice when re-run after a crash between commit and ledger save', async () => {

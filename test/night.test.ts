@@ -5,8 +5,9 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
 import { LOG_FILE } from '../src/log.ts';
+import { LEDGER_HTML, LEDGER_MD } from '../src/morning.ts';
 import { nextBreakMinutes, runNight } from '../src/night.ts';
-import { loadLedger } from '../src/state.ts';
+import { type Ledger, loadLedger } from '../src/state.ts';
 import { CHECKPOINT_FILE, describeResume } from '../src/workflow.ts';
 import { commitSubjects, fakeLessons, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
 
@@ -28,9 +29,10 @@ test('a night lights every file, one commit each', async () => {
   const work = tempDir('night');
   const tirion = fakeTirion(work);
   const stateDir = join(work, 'state');
+  const runsDir = join(work, 'runs');
   const log = memoryLog();
 
-  const summary = await runNight({ config: testConfig(repo, { tirionBin: tirion.bin }), stateDir, log });
+  const summary = await runNight({ config: testConfig(repo, { tirionBin: tirion.bin }), stateDir, runsDir, log });
 
   assert.equal(summary.stopReason, 'all files done');
   assert.equal(summary.processed, 3);
@@ -42,7 +44,21 @@ test('a night lights every file, one commit each', async () => {
   assert.ok(log.lines.includes('[crew] shift started: 3 planned, 0 lit, 0 held, starting at file 1'));
   assert.ok(log.lines.includes('[crew] file 2/3 · 2 lit · 0 held'));
   assert.ok(log.lines.at(-1)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+  assertMorningLedger(runsDir, loadLedger(stateDir));
 });
+
+/** Both Morning Ledger files exist and their headline counts match the ledger. */
+function assertMorningLedger(runsDir: string, ledger: Ledger | undefined): { html: string; markdown: string } {
+  assert.ok(ledger);
+  const lit = ledger.files.filter((file) => file.status === 'lit').length;
+  const headline = `Overnight, the crew lit ${lit} of ${ledger.files.length} lamps.`;
+  const html = readFileSync(join(runsDir, LEDGER_HTML), 'utf8');
+  const markdown = readFileSync(join(runsDir, LEDGER_MD), 'utf8');
+  assert.ok(html.includes(`<h1>${headline}</h1>`));
+  assert.equal(html.split('<g class="bldg st-lit"').length - 1, lit);
+  assert.ok(markdown.startsWith(`# ${headline}\n`));
+  return { html, markdown };
+}
 
 test('a file that keeps failing inspection is retried with the reason, then held', async () => {
   const repo = gitRepo();
@@ -291,6 +307,12 @@ test('pulling the plug while Tirion works on file 2 stops the leftover Tirion an
   assert.match(nightLog(setup.work), /\[crew\] shift started: 3 planned, 1 lit, 0 held, resuming at file 2\n/);
   assert.deepEqual(calls(tirion.sabotageCallsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
   assertNoSaboteurLeftovers(setup.repo);
+
+  const { markdown } = assertMorningLedger(join(setup.work, 'runs'), ledger);
+  assert.match(markdown, /Restart \\#1: the crew came back, with 1 lit and 0 held/);
+  assert.match(markdown, new RegExp(`Stopped a leftover Tirion from an earlier shift \\(pid ${stalePid}\\)`));
+  assert.match(markdown, /Picked up source\/b\.js at step lamplight/);
+  assert.match(markdown, /\| \*\*Count\*\* \| \*\*3\*\* \| \*\*0\*\* \| \*\*3\*\* \| \*\*0\*\* \| \*\*1\*\* \| \*\*\d+\*\* \|/);
 });
 
 test('pulling the plug during inspection resumes at inspect without running Tirion again', async () => {

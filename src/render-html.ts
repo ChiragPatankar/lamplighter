@@ -1,0 +1,631 @@
+import {
+  type District,
+  formatClock,
+  formatDuration,
+  formatNumber,
+  formatOffset,
+  formatSeconds,
+  headline,
+  type ReportCurvePoint,
+  type ReportFile,
+  type ReportModel,
+  sabotageText,
+  STATUS_WORDS,
+  statTiles,
+  subline,
+} from './report.ts';
+
+export interface HtmlOptions {
+  /** Times are shown at this UTC offset, in minutes. */
+  utcOffsetMinutes?: number;
+}
+
+/** Escapes text for HTML content and quoted attributes. */
+export function escapeHtml(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+const esc = escapeHtml;
+
+function round(value: number): string {
+  return String(Math.round(value * 10) / 10);
+}
+
+// --- The city ---
+
+export const CITY_WIDTH = 1440;
+export const CITY_HEIGHT = 420;
+const CITY_TOP = 132;
+const CITY_BOTTOM = 412;
+const MARGIN_X = 36;
+const MIN_SLOT = 11;
+const MAX_SLOT = 46;
+const MAX_ROWS = 5;
+const STREET_SPACE = 16;
+
+export interface PlacedBuilding {
+  file: ReportFile;
+  x: number;
+  /** The street the building stands on. */
+  base: number;
+  width: number;
+  height: number;
+  row: number;
+}
+
+export interface PlacedLabel {
+  district: District;
+  x: number;
+  y: number;
+  row: number;
+}
+
+export interface Street {
+  x1: number;
+  x2: number;
+  y: number;
+  row: number;
+}
+
+export interface CityLayout {
+  buildings: PlacedBuilding[];
+  labels: PlacedLabel[];
+  streets: Street[];
+}
+
+type Slot = { kind: 'file'; file: ReportFile; district: District; first: boolean } | { kind: 'gap' };
+
+/** Every district's files in order, with an empty lot between districts. */
+function slots(districts: readonly District[]): Slot[] {
+  const result: Slot[] = [];
+  for (const district of districts) {
+    if (result.length > 0) {
+      result.push({ kind: 'gap' });
+    }
+    district.files.forEach((file, index) => result.push({ kind: 'file', file, district, first: index === 0 }));
+  }
+  return result;
+}
+
+/** Splits the slots into rows of at most `perRow`, never starting a row with an empty lot. */
+function rows(all: readonly Slot[], perRow: number): Slot[][] {
+  const result: Slot[][] = [];
+  let current: Slot[] = [];
+  for (const slot of all) {
+    if (current.length === 0 && slot.kind === 'gap') {
+      continue;
+    }
+    current.push(slot);
+    if (current.length >= perRow) {
+      result.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) {
+    result.push(current);
+  }
+  return result;
+}
+
+/** Height grows with the log of the line count, between `min` and `max`. */
+export function buildingHeight(lines: number, minLines: number, maxLines: number, min: number, max: number): number {
+  const low = Math.log1p(minLines);
+  const high = Math.log1p(maxLines);
+  if (high <= low) {
+    return (min + max) / 2;
+  }
+  const share = (Math.log1p(Math.max(minLines, Math.min(maxLines, lines))) - low) / (high - low);
+  return min + share * (max - min);
+}
+
+/**
+ * Lays the city out on terraces, like a town on a hill: the first files stand on the highest street at the back,
+ * and every district is a labelled stretch of street.
+ */
+export function layoutCity(districts: readonly District[]): CityLayout {
+  const all = slots(districts);
+  const usable = CITY_WIDTH - 2 * MARGIN_X;
+  const rowCount = Math.max(1, Math.min(MAX_ROWS, Math.ceil((all.length * MIN_SLOT) / usable)));
+  const split = rows(all, Math.ceil(all.length / rowCount));
+  const rowSpacing = (CITY_BOTTOM - CITY_TOP) / Math.max(1, split.length);
+  const maxHeight = Math.min(rowSpacing - STREET_SPACE, 210);
+  const minHeight = Math.max(10, maxHeight * 0.16);
+  const files = districts.flatMap((district) => district.files);
+  const minLines = Math.min(...files.map((file) => file.lines));
+  const maxLines = Math.max(...files.map((file) => file.lines));
+  const slotWidth = Math.min(MAX_SLOT, usable / Math.max(1, ...split.map((row) => row.length)));
+
+  const layout: CityLayout = { buildings: [], labels: [], streets: [] };
+  split.forEach((row, rowIndex) => {
+    const base = CITY_TOP + (rowIndex + 1) * rowSpacing - STREET_SPACE;
+    const x0 = (CITY_WIDTH - row.length * slotWidth) / 2;
+    layout.streets.push({ x1: x0 - 6, x2: x0 + row.length * slotWidth + 6, y: base, row: rowIndex });
+    row.forEach((slot, index) => {
+      if (slot.kind === 'gap') {
+        return;
+      }
+      const x = x0 + index * slotWidth;
+      if (slot.first) {
+        layout.labels.push({ district: slot.district, x, y: base + 12, row: rowIndex });
+      }
+      const height = buildingHeight(slot.file.lines, minLines, maxLines, minHeight, maxHeight);
+      layout.buildings.push({ file: slot.file, x, base, width: slotWidth * 0.8, height, row: rowIndex });
+    });
+  });
+  return layout;
+}
+
+/** A small deterministic generator, so the same night always draws the same sky. */
+function seeded(seed: number): () => number {
+  let state = seed % 2_147_483_647 || 1;
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state / 2_147_483_647;
+  };
+}
+
+function stars(): string {
+  const random = seeded(20_261_218);
+  const parts: string[] = [];
+  for (let index = 0; index < 70; index += 1) {
+    const x = random() * CITY_WIDTH;
+    const y = random() * 150;
+    const r = 0.4 + random() * 1.1;
+    const twinkle = index % 5 === 0 ? ' class="twinkle"' : '';
+    parts.push(`<circle cx="${round(x)}" cy="${round(y)}" r="${round(r)}"${twinkle}/>`);
+  }
+  return `<g class="stars">${parts.join('')}</g>`;
+}
+
+function moon(): string {
+  return [
+    '<g class="moon">',
+    '<circle cx="1338" cy="62" r="70" fill="url(#moonHalo)"/>',
+    '<circle cx="1338" cy="62" r="22" fill="#f3eedb"/>',
+    '<circle cx="1330" cy="56" r="4" fill="#e2dcc4" opacity=".7"/>',
+    '<circle cx="1345" cy="70" r="2.6" fill="#e2dcc4" opacity=".6"/>',
+    '</g>',
+  ].join('');
+}
+
+/** The building's windows as one path: more columns for wider, more rows for taller (bigger) files. */
+function windowsPath({ x, base, width, height }: PlacedBuilding): string {
+  const size = Math.max(1.5, Math.min(4.2, width * 0.18));
+  const gap = size * 0.8;
+  const columns = Math.max(1, Math.floor((width - gap) / (size + gap)));
+  const rowsCount = Math.max(1, Math.floor((height - gap * 2) / (size * 1.3 + gap)));
+  const inset = (width - (columns * size + (columns - 1) * gap)) / 2;
+  const top = base - height + gap * 1.6;
+  const cells: string[] = [];
+  for (let row = 0; row < rowsCount; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const wx = x + inset + column * (size + gap);
+      const wy = top + row * (size * 1.3 + gap);
+      cells.push(`M${round(wx)} ${round(wy)}h${round(size)}v${round(size * 1.3)}h-${round(size)}z`);
+    }
+  }
+  return cells.join('');
+}
+
+function lampPost({ x, base, width }: PlacedBuilding): string {
+  const lx = x + width + 1.6;
+  return `<g class="lamp"><path d="M${round(lx)} ${round(base)}v-11" stroke="#59628a" stroke-width=".8"/><circle cx="${round(lx)}" cy="${round(base - 11.5)}" r="1.7"/></g>`;
+}
+
+function tooltip(file: ReportFile): string {
+  const status = file.status === 'pending' && file.attempts > 0 ? 'waiting for a retry' : STATUS_WORDS[file.status];
+  const attempts = `${file.attempts} ${file.attempts === 1 ? 'attempt' : 'attempts'}`;
+  const duration = file.durationMs === undefined ? 'no time recorded' : formatSeconds(file.durationMs);
+  return [file.path, status, attempts, sabotageText(file.sabotage), duration, `${formatNumber(file.lines)} lines`].join(' · ');
+}
+
+function dataAttributes(file: ReportFile): string {
+  const attributes = [`data-status="${file.status}"`];
+  if (file.startedAt !== undefined) {
+    attributes.push(`data-begin="${file.startedAt}"`);
+  }
+  if (file.finishedAt !== undefined && (file.status === 'lit' || file.status === 'held')) {
+    attributes.push(`data-done="${file.finishedAt}"`);
+  }
+  return attributes.join(' ');
+}
+
+function building(placed: PlacedBuilding, index: number): string {
+  const { file, x, base, width, height } = placed;
+  const antenna = index % 7 === 3 && height > 30 ? `<path d="M${round(x + width / 2)} ${round(base - height)}v-6" class="antenna"/>` : '';
+  const lamp = file.sabotage === 'survived' ? lampPost(placed) : '';
+  return [
+    `<g class="bldg st-${file.status}" ${dataAttributes(file)}>`,
+    `<title>${esc(tooltip(file))}</title>`,
+    antenna,
+    `<rect class="body" x="${round(x)}" y="${round(base - height)}" width="${round(width)}" height="${round(height)}"/>`,
+    `<path class="wins" d="${windowsPath(placed)}"/>`,
+    lamp,
+    '</g>',
+  ].join('');
+}
+
+function districtLabel({ district, x, y }: PlacedLabel): string {
+  return `<text class="district" x="${round(x)}" y="${round(y)}">${esc(district.name)} <tspan>${esc(district.path)}/</tspan></text>`;
+}
+
+function cityDefs(): string {
+  return [
+    '<defs>',
+    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070b1a"/><stop offset="1" stop-color="#1a2240"/></linearGradient>',
+    '<radialGradient id="moonHalo"><stop offset="0" stop-color="#f3eedb" stop-opacity=".22"/><stop offset="1" stop-color="#f3eedb" stop-opacity="0"/></radialGradient>',
+    '<linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb547" stop-opacity=".22"/><stop offset="1" stop-color="#ffb547" stop-opacity="0"/></linearGradient>',
+    '<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>',
+    '</defs>',
+  ].join('');
+}
+
+/** The night-city map: one building per file, one district per folder. */
+export function renderCity(model: ReportModel, utcOffsetMinutes: number): string {
+  const layout = layoutCity(model.districts);
+  const start = Date.parse(model.night.start);
+  const rowsDrawn = layout.streets.map((street) => {
+    const inRow = layout.buildings.filter((placed) => placed.row === street.row);
+    const depth = layout.streets.length - 1 - street.row;
+    const fade = round(1 - depth * 0.06);
+    return [
+      `<g class="row" opacity="${fade}">`,
+      inRow.map((placed) => building(placed, layout.buildings.indexOf(placed))).join(''),
+      `<path class="street" d="M${round(street.x1)} ${round(street.y)}H${round(street.x2)}"/>`,
+      layout.labels.filter((label) => label.row === street.row).map(districtLabel).join(''),
+      '</g>',
+    ].join('');
+  });
+  return [
+    `<svg id="city" class="city" viewBox="0 0 ${CITY_WIDTH} ${CITY_HEIGHT}" role="img" preserveAspectRatio="xMidYMid meet"`,
+    ` aria-label="${esc(`A city at night: ${model.counts.lit} of ${model.total} buildings lit`)}"`,
+    ` data-start="${start}" data-span="${model.night.durationMs}" data-offset="${utcOffsetMinutes}">`,
+    cityDefs(),
+    `<rect width="${CITY_WIDTH}" height="${CITY_HEIGHT}" fill="url(#sky)"/>`,
+    stars(),
+    moon(),
+    rowsDrawn.join(''),
+    '</svg>',
+  ].join('');
+}
+
+function replayControls(model: ReportModel, utcOffsetMinutes: number): string {
+  const end = formatClock(model.night.end, utcOffsetMinutes);
+  return [
+    '<div class="replay">',
+    '<button type="button" id="play" aria-label="Replay the night">',
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-play" d="M4 2.5v11l9-5.5z"/><path class="icon-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
+    '<span>Replay the night</span></button>',
+    '<input type="range" id="scrub" min="0" max="1000" value="1000" aria-label="Time of night">',
+    `<div class="clock"><span id="clock">${end}</span><small>${esc(formatOffset(utcOffsetMinutes))}</small></div>`,
+    `<div class="tally"><span id="tally">${formatNumber(model.counts.lit)}</span> lit</div>`,
+    '</div>',
+  ].join('');
+}
+
+// --- The ledger below the map ---
+
+function statTilesHtml(model: ReportModel): string {
+  const tiles = statTiles(model).map(
+    (tile) => `<div class="tile"><div class="value">${esc(tile.value)}</div><div class="label">${esc(tile.label)}</div><div class="note">${esc(tile.note)}</div></div>`,
+  );
+  return `<section class="tiles" aria-label="The night in numbers">${tiles.join('')}</section>`;
+}
+
+function percent(rate: number): string {
+  return `${Math.round(rate * 100)}%`;
+}
+
+function lessonsWord(count: number): string {
+  return `${count} ${count === 1 ? 'lesson' : 'lessons'}`;
+}
+
+function singleHour(point: ReportCurvePoint): string {
+  const rate = point.rate ?? 0;
+  return [
+    '<div class="single">',
+    `<strong>${percent(rate)}</strong>`,
+    `<span>first-attempt success in hour ${point.hour}: ${point.firstAttemptLit} of ${point.files} files lit on the first try`,
+    ` · ${lessonsWord(point.lessonsLearned)} learned · ${lessonsWord(point.lessonsUsed)} recalled</span>`,
+    '</div>',
+  ].join('');
+}
+
+const CHART = { width: 640, height: 230, left: 44, right: 20, top: 40, bottom: 34 };
+
+function chartGrid(): string {
+  const plotHeight = CHART.height - CHART.top - CHART.bottom;
+  return [0, 0.5, 1]
+    .map((share) => {
+      const y = CHART.top + (1 - share) * plotHeight;
+      return `<path class="grid" d="M${CHART.left} ${round(y)}H${CHART.width - CHART.right}"/><text class="axis" x="${CHART.left - 8}" y="${round(y + 4)}" text-anchor="end">${percent(share)}</text>`;
+    })
+    .join('');
+}
+
+function lessonMarker(x: number, count: number): string {
+  if (count === 0) {
+    return '';
+  }
+  return `<g class="marker"><title>${lessonsWord(count)} learned</title><path d="M${round(x)} 10l5 5-5 5-5-5z"/><text x="${round(x + 8)}" y="19">${count}</text></g>`;
+}
+
+/** First-attempt success per hour as a line, with diamonds for the lessons learned in each hour. */
+export function renderCurve(curve: readonly ReportCurvePoint[]): string {
+  const rated = curve.filter((point) => point.rate !== undefined);
+  if (rated.length === 0) {
+    return '<p class="muted">No file has finished yet, so there is no curve to draw.</p>';
+  }
+  if (curve.length === 1) {
+    return singleHour(curve[0]);
+  }
+  const first = curve[0].hour;
+  const last = curve.at(-1)?.hour ?? first;
+  const plotWidth = CHART.width - CHART.left - CHART.right;
+  const plotHeight = CHART.height - CHART.top - CHART.bottom;
+  const xOf = (hour: number) => CHART.left + ((hour - first) / Math.max(1, last - first)) * plotWidth;
+  const yOf = (rate: number) => CHART.top + (1 - rate) * plotHeight;
+  const line = rated.map((point, index) => `${index === 0 ? 'M' : 'L'}${round(xOf(point.hour))} ${round(yOf(point.rate ?? 0))}`).join('');
+  const floor = CHART.top + plotHeight;
+  const area = `${line}L${round(xOf(rated.at(-1)?.hour ?? first))} ${floor}L${round(xOf(rated[0].hour))} ${floor}z`;
+  const dots = rated.map((point) => {
+    const title = `Hour ${point.hour}: ${percent(point.rate ?? 0)} (${point.firstAttemptLit} of ${point.files} on the first try) · ${lessonsWord(point.lessonsUsed)} recalled`;
+    return `<circle class="dot" cx="${round(xOf(point.hour))}" cy="${round(yOf(point.rate ?? 0))}" r="4"><title>${esc(title)}</title></circle>`;
+  });
+  const labels = curve.map(
+    (point) => `<text class="axis" x="${round(xOf(point.hour))}" y="${CHART.height - 12}" text-anchor="middle">${point.hour}</text>`,
+  );
+  return [
+    `<svg class="curve" viewBox="0 0 ${CHART.width} ${CHART.height}" role="img" aria-label="First-attempt success per hour of the night">`,
+    chartGrid(),
+    `<path class="area" d="${area}"/><path class="line" d="${line}"/>`,
+    dots.join(''),
+    curve.map((point) => lessonMarker(xOf(point.hour), point.lessonsLearned)).join(''),
+    labels.join(''),
+    '</svg>',
+    '<p class="legend"><span class="key-line"></span> first-attempt success, by hour of the night <span class="key-marker"></span> lessons learned that hour</p>',
+  ].join('');
+}
+
+function heldTable(model: ReportModel): string {
+  if (model.held.length === 0) {
+    return '<p class="calm">Nothing held. Every lamp the crew reached is lit.</p>';
+  }
+  const rows = model.held.map((file) => {
+    const hint = file.commit ? `commit ${file.commit.slice(0, 7)}` : `unchanged in ${model.targetRepo}`;
+    return [
+      '<tr>',
+      `<td><code>${esc(file.path)}</code></td>`,
+      `<td class="num">${file.attempts}</td>`,
+      `<td><span class="check">${esc(file.check)}</span> ${esc(file.detail)}</td>`,
+      `<td><span class="hint">${esc(hint)}</span></td>`,
+      '</tr>',
+    ].join('');
+  });
+  return [
+    '<div class="table-wrap"><table>',
+    '<thead><tr><th>File</th><th class="num">Attempts</th><th>What stopped it</th><th>Where it stands</th></tr></thead>',
+    `<tbody>${rows.join('')}</tbody>`,
+    '</table></div>',
+  ].join('');
+}
+
+function lessonsList(model: ReportModel): string {
+  if (model.lessons.length === 0) {
+    return '<p class="muted">No lessons tonight: nothing failed in a way worth remembering.</p>';
+  }
+  const items = model.lessons.map((lesson) => {
+    const tags = lesson.tags.map((tag) => `<span class="tag">${esc(tag)}</span>`).join('');
+    const check = lesson.failedCheck ? ` (${esc(lesson.failedCheck)})` : '';
+    const source = lesson.learnedFrom ? `taught by <code>${esc(lesson.learnedFrom)}</code>${check}` : 'source not recorded';
+    return `<li><p>${esc(lesson.text)}</p><div class="meta">${tags}<span class="from">${source}</span></div></li>`;
+  });
+  return `<ol class="lessons">${items.join('')}</ol>`;
+}
+
+function incidentLog(model: ReportModel, utcOffsetMinutes: number): string {
+  if (model.incidents.length === 0) {
+    return '<p class="muted">A quiet night: nothing in the log worth telling.</p>';
+  }
+  const items = model.incidents.map(
+    (incident) =>
+      `<li class="incident-${incident.kind}"><time datetime="${esc(incident.at)}">${formatClock(incident.at, utcOffsetMinutes)}</time><span>${esc(incident.text)}</span></li>`,
+  );
+  return `<ol class="log">${items.join('')}</ol>`;
+}
+
+function section(id: string, title: string, body: string): string {
+  return `<section id="${id}" class="block"><h2>${esc(title)}</h2>${body}</section>`;
+}
+
+const STYLE = `
+:root{color-scheme:dark;--bg:#0b1022;--panel:#121a33;--line:#222c4f;--text:#e9ecf5;--muted:#9aa3c2;--amber:#ffb547;--red:#ff5a4e}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:0.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd5ea}
+.hero{background:#070b1a;border-bottom:1px solid var(--line)}
+.city{display:block;width:100%;height:auto;max-height:520px}
+.stars circle{fill:#dfe6ff;opacity:.75}
+.stars .twinkle{animation:twinkle 4s ease-in-out infinite alternate}
+.body{fill:#0f1631;stroke:#222d55;stroke-width:.6}
+.antenna{stroke:#2c3762;stroke-width:1}
+.street{stroke:#2a3563;stroke-width:1.2}
+.district{fill:#aab3d6;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.district tspan{fill:#6f7aa3;letter-spacing:.04em;text-transform:none}
+.wins{fill:#1c2442;transition:fill .35s ease}
+.st-lit .wins{fill:#ffb547;filter:url(#glow)}
+.st-held .wins{fill:#ff5a4e}
+.st-in_progress .wins{fill:#f6e7c1;animation:flicker 1.6s steps(2,jump-none) infinite}
+.lamp{display:none}
+.lamp circle{fill:#ffd27a;filter:url(#glow)}
+.st-lit .lamp{display:inline}
+@keyframes flicker{0%{opacity:.25}50%{opacity:.8}100%{opacity:.45}}
+@keyframes twinkle{from{opacity:.25}to{opacity:.9}}
+.replay{display:flex;align-items:center;gap:18px;max-width:1100px;margin:0 auto;padding:16px 28px 20px}
+.replay button{display:inline-flex;align-items:center;gap:10px;background:transparent;color:var(--text);border:1px solid #3a4677;border-radius:999px;padding:8px 16px 8px 12px;font:inherit;font-size:14px;cursor:pointer}
+.replay button:hover,.replay button:focus-visible{border-color:var(--amber);outline:none}
+.replay button svg{width:14px;height:14px;fill:var(--amber)}
+.replay .icon-pause,.replay.playing .icon-play{display:none}
+.replay.playing .icon-pause{display:inline}
+.replay input{flex:1;accent-color:var(--amber);min-width:120px}
+.clock{font:600 22px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--amber);font-variant-numeric:tabular-nums}
+.clock small{display:block;margin-top:4px;font:11px system-ui,sans-serif;color:var(--muted);letter-spacing:.08em}
+.tally{color:var(--muted);font-size:14px;white-space:nowrap}
+.tally span{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+main{max-width:1100px;margin:0 auto;padding:40px 28px 24px}
+.eyebrow{margin:0 0 10px;color:var(--amber);font-size:13px;letter-spacing:.2em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(30px,4.4vw,54px);line-height:1.12;font-weight:650;letter-spacing:-.015em}
+.sub{margin:14px 0 0;color:var(--muted);font-size:18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:40px 0 16px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
+.tile .value{font-size:34px;font-weight:650;line-height:1.1;color:var(--amber);font-variant-numeric:tabular-nums}
+.tile:nth-child(2) .value{color:var(--red)}
+.tile .label{margin-top:6px;font-weight:600}
+.tile .note{color:var(--muted);font-size:13px;line-height:1.4}
+.block{margin-top:56px}
+h2{margin:0 0 18px;font-size:22px;font-weight:620;letter-spacing:-.005em}
+.curve{display:block;width:100%;max-width:720px;height:auto}
+.curve .grid{stroke:var(--line)}
+.curve .axis{fill:var(--muted);font-size:12px}
+.curve .line{fill:none;stroke:var(--amber);stroke-width:2.5;stroke-linejoin:round}
+.curve .area{fill:url(#curveFill)}
+.curve .dot{fill:var(--bg);stroke:var(--amber);stroke-width:2.5}
+.curve .marker path{fill:#8fb4ff}
+.curve .marker text{fill:#8fb4ff;font-size:12px}
+.legend{color:var(--muted);font-size:13px}
+.key-line{display:inline-block;width:18px;height:3px;background:var(--amber);vertical-align:middle;margin-right:4px}
+.key-marker{display:inline-block;width:8px;height:8px;background:#8fb4ff;transform:rotate(45deg);margin:0 6px 0 16px}
+.single{display:flex;align-items:baseline;gap:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px}
+.single strong{font-size:44px;color:var(--amber);line-height:1}
+.single span{color:var(--muted)}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.check{display:inline-block;color:var(--red);font-weight:600;margin-right:4px}
+.hint{color:#8fb4ff;text-decoration:underline;text-decoration-color:#3a4f86;text-underline-offset:3px}
+.calm{color:var(--amber);font-size:18px}
+.muted{color:var(--muted)}
+.lessons{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+.lessons li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;padding:14px 18px}
+.lessons p{margin:0 0 8px}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.tag{border:1px solid #3a4677;border-radius:999px;padding:1px 9px;color:#cfd5ea}
+.log{margin:0;padding:0;list-style:none}
+.log li{display:flex;gap:18px;padding:9px 0;border-bottom:1px solid var(--line)}
+.log time{flex:none;width:52px;color:var(--amber);font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.incident-restart span,.incident-interrupted span{color:#ffd0a8}
+footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+footer p{margin:4px 0}
+@media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px}.replay input{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
+@media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}.wins{transition:none}}
+`;
+
+/** Replays the night: windows light up in the order and at the (compressed) times the files were finished. */
+const SCRIPT = `
+(() => {
+  const city = document.getElementById('city');
+  const controls = document.querySelector('.replay');
+  const button = document.getElementById('play');
+  const scrub = document.getElementById('scrub');
+  const clock = document.getElementById('clock');
+  const tally = document.getElementById('tally');
+  if (!city || !controls || !button || !scrub || !clock || !tally) return;
+  const buildings = Array.from(city.querySelectorAll('.bldg'));
+  const start = Number(city.dataset.start);
+  const span = Math.max(1, Number(city.dataset.span));
+  const offset = Number(city.dataset.offset) * 60000;
+  const replayMs = 20000;
+  let frame = 0;
+  let playedFrom = 0;
+  const pad = (value) => String(value).padStart(2, '0');
+  const clockAt = (t) => {
+    const at = new Date(start + t + offset);
+    return pad(at.getUTCHours()) + ':' + pad(at.getUTCMinutes());
+  };
+  const statusAt = (building, t) => {
+    const done = building.dataset.done === undefined ? Infinity : Number(building.dataset.done);
+    const begin = building.dataset.begin === undefined ? Infinity : Number(building.dataset.begin);
+    if (t >= done) return building.dataset.status;
+    if (t >= begin && building.dataset.status !== 'pending') return 'in_progress';
+    return 'pending';
+  };
+  const show = (t, final) => {
+    let lit = 0;
+    for (const building of buildings) {
+      const status = final ? building.dataset.status : statusAt(building, t);
+      building.setAttribute('class', 'bldg st-' + status);
+      if (status === 'lit') lit += 1;
+    }
+    clock.textContent = clockAt(final ? span : t);
+    tally.textContent = lit.toLocaleString('en-US');
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    controls.classList.remove('playing');
+  };
+  const tick = (now) => {
+    const share = Math.min(1, (now - playedFrom) / replayMs);
+    scrub.value = String(Math.round(share * 1000));
+    show(share * span, share >= 1);
+    if (share < 1) frame = requestAnimationFrame(tick);
+    else stop();
+  };
+  button.addEventListener('click', () => {
+    if (frame) return stop();
+    const share = Number(scrub.value) >= 1000 ? 0 : Number(scrub.value) / 1000;
+    playedFrom = performance.now() - share * replayMs;
+    controls.classList.add('playing');
+    frame = requestAnimationFrame(tick);
+  });
+  scrub.addEventListener('input', () => {
+    stop();
+    const share = Number(scrub.value) / 1000;
+    show(share * span, share >= 1);
+  });
+})();
+`;
+
+/** The Morning Ledger as one self-contained HTML page: no fonts, images, scripts or styles from elsewhere. */
+export function renderHtml(model: ReportModel, options: HtmlOptions = {}): string {
+  const offset = options.utcOffsetMinutes ?? 0;
+  const day = new Date(Date.parse(model.generatedAt) + offset * 60_000).toISOString().slice(0, 10);
+  const written = `${formatClock(model.generatedAt, offset)} ${formatOffset(offset)} on ${day}`;
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${esc(`The Morning Ledger · ${model.counts.lit} of ${model.total} lit`)}</title>`,
+    `<style>${STYLE}</style>`,
+    '</head>',
+    '<body>',
+    '<header class="hero">',
+    renderCity(model, offset),
+    replayControls(model, offset),
+    '</header>',
+    '<main>',
+    `<p class="eyebrow">The Morning Ledger · ${esc(model.targetRepo)}</p>`,
+    `<h1>${esc(headline(model))}</h1>`,
+    `<p class="sub">${esc(subline(model))}</p>`,
+    statTilesHtml(model),
+    section('curve', 'The crew got better through the night', renderCurve(model.curve)),
+    section('held', 'Needs a human', heldTable(model)),
+    section('lessons', 'Lessons learned tonight', lessonsList(model)),
+    section('log', "The night's log", incidentLog(model, offset)),
+    '</main>',
+    '<footer>',
+    '<p>Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon.</p>',
+    `<p>Written at ${esc(written)} from run ${esc(model.runId)} · a night of ${esc(formatDuration(model.night.durationMs))}.</p>`,
+    '</footer>',
+    `<script>${SCRIPT}</script>`,
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+}

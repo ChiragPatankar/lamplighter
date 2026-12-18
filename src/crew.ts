@@ -13,6 +13,8 @@ export interface Crew {
   /** The ledger in memory; whoever changes it saves it with saveLedger. */
   ledger: Ledger;
   stateDir: string;
+  /** Where the night log and the Morning Ledger go; without it the Morning Ledger is not written. */
+  runsDir?: string;
   log: NightLog;
   exec: Exec;
   model: string;

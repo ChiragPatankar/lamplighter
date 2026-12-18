@@ -2,6 +2,7 @@ import { tool, type JsonObject, type ToolDefinition } from '@future-agi/omega-co
 import type { Crew, InspectionResult, LamplightResult, RecordResult, SabotageResult } from './crew.ts';
 import { commitAll, headMessage, headSha, resetWorkingTree, toTsPath } from './git.ts';
 import { learnFromFailure } from './lessons.ts';
+import { refreshMorningLedger } from './morning.ts';
 import { type LedgerFile, markFile, saveLedger } from './state.ts';
 
 export function commitMessage(path: string): string {
@@ -144,6 +145,8 @@ export async function record(
   if (failure && teaches(failure, lamplight)) {
     await learnFromFailure(crew, { path, failedCheck: failure.check, failure: failure.reason });
   }
+  // Last, so the page shows the lesson too. Cheap: a rewrite of two files.
+  await refreshMorningLedger(crew);
   return result;
 }
 

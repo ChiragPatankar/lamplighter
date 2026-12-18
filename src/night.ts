@@ -5,6 +5,7 @@ import { push } from './git.ts';
 import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
 import type { NightLog } from './log.ts';
+import { refreshMorningLedger } from './morning.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
 import { deleteCheckpoint, loadCheckpoint, resumeFile, runFile } from './workflow.ts';
@@ -12,6 +13,8 @@ import { deleteCheckpoint, loadCheckpoint, resumeFile, runFile } from './workflo
 export interface NightOptions {
   config: LamplighterConfig;
   stateDir: string;
+  /** Where the Morning Ledger is written after every file and at the end of the shift. */
+  runsDir?: string;
   log: NightLog;
   /** Stop starting new files after this many were processed this shift. */
   maxFiles?: number;
@@ -150,6 +153,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     config,
     ledger,
     stateDir,
+    runsDir: options.runsDir,
     log,
     exec: options.exec ?? execCommand,
     model: options.model ?? DEFAULT_MODEL,
@@ -188,5 +192,6 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const summary: NightSummary = { processed, stopReason, counts: summarize(ledger) };
   log.line('crew', formatFooter(summary, ledger.files.length));
   log.event('crew', 'shift_end', { ...summary });
+  await refreshMorningLedger(crew);
   return summary;
 }

@@ -7,13 +7,15 @@ import { execBlocking, sleepBlocking } from './exec.ts';
 import { stopTirion } from './lamplighter.ts';
 import { agentLessonWriter, type CrewLessons, DEFAULT_LESSON_MODEL, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { createNightLog, type NightLog } from './log.ts';
+import { writeMorningLedger } from './morning.ts';
 import { runNight } from './night.ts';
 import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
 
 const USAGE = `Usage:
   tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
                        [--model M] [--effort E] [--push] [--no-saboteur] [--state-dir state] [--runs-dir runs]
-  tsx src/cli.ts status [--state-dir state]`;
+  tsx src/cli.ts status [--state-dir state]
+  tsx src/cli.ts ledger [--state-dir state] [--runs-dir runs]`;
 
 const OPTIONS = {
   config: { type: 'string', default: DEFAULT_CONFIG_FILE },
@@ -79,6 +81,7 @@ async function night(values: Values): Promise<void> {
   const options = {
     config,
     stateDir: values['state-dir'],
+    runsDir: values['runs-dir'],
     maxFiles: parseNumber('max-files', values['max-files']),
     hours: parseNumber('hours', values.hours),
     paceSeconds: parseNumber('pace-seconds', values['pace-seconds']),
@@ -131,6 +134,16 @@ function printLearningCurve(ledger: Ledger): void {
   }
 }
 
+async function ledger(stateDir: string, runsDir: string): Promise<void> {
+  const written = await writeMorningLedger({ stateDir, runsDir });
+  if (!written) {
+    console.log('No ledger yet: run `tsx src/cli.ts night` first.');
+    return;
+  }
+  const { counts } = written.model;
+  console.log(`Wrote ${written.html} and ${written.md}: ${counts.lit} of ${written.model.total} lit, ${counts.held} held`);
+}
+
 async function main(): Promise<void> {
   loadEnv({ quiet: true });
   const { values, positionals } = parse();
@@ -139,6 +152,8 @@ async function main(): Promise<void> {
     await night(values);
   } else if (command === 'status') {
     status(values['state-dir']);
+  } else if (command === 'ledger') {
+    await ledger(values['state-dir'], values['runs-dir']);
   } else {
     console.error(USAGE);
     process.exitCode = 1;

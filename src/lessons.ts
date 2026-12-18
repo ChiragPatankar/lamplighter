@@ -27,6 +27,17 @@ export interface RecalledLesson {
   learnedFrom?: string;
 }
 
+/** A lesson as kept in the book, for the Morning Ledger. */
+export interface LearnedLesson {
+  id: string;
+  text: string;
+  tags: string[];
+  learnedFrom?: string;
+  failedCheck?: string;
+  /** When the lesson was stored, ISO 8601. */
+  learnedAt: string;
+}
+
 export type AddResult = { stored: true; id: string } | { stored: false; duplicateOf: string };
 
 /** Asks a model for a lesson; returns its raw reply. Injectable so tests never need a model. */
@@ -166,9 +177,13 @@ async function selfScore(lesson: Lesson): Promise<number> {
   return hit?.score ?? Number.POSITIVE_INFINITY;
 }
 
-function learnedFrom(result: MemorySearchResult): string | undefined {
-  const value = result.record.metadata?.learnedFrom;
+function metadataString(record: MemoryRecord, key: string): string | undefined {
+  const value = record.metadata?.[key];
   return typeof value === 'string' ? value : undefined;
+}
+
+function learnedFrom(result: MemorySearchResult): string | undefined {
+  return metadataString(result.record, 'learnedFrom');
 }
 
 /**
@@ -199,6 +214,22 @@ export class LessonBook {
     return hits
       .filter((hit) => hit.score >= MIN_RECALL_SCORE)
       .map((hit) => ({ id: hit.record.id, text: hit.record.content, score: hit.score, learnedFrom: learnedFrom(hit) }));
+  }
+
+  /** Every lesson in the book, oldest first. */
+  async list(): Promise<LearnedLesson[]> {
+    const records = await this.store.list('global');
+    return records
+      .filter((record) => record.kind === 'procedural')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((record) => ({
+        id: record.id,
+        text: record.content,
+        tags: [...record.tags],
+        learnedFrom: metadataString(record, 'learnedFrom'),
+        failedCheck: metadataString(record, 'failedCheck'),
+        learnedAt: record.createdAt,
+      }));
   }
 }
 

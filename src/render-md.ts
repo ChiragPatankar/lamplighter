@@ -1,0 +1,131 @@
+import { formatClock, formatNumber, formatOffset, headline, type ReportModel, statTiles, subline } from './report.ts';
+
+export interface MarkdownOptions {
+  /** Times are shown at this UTC offset, in minutes. */
+  utcOffsetMinutes?: number;
+}
+
+export const PROGRESS_WIDTH = 30;
+
+/** e.g. "████████████░░░░░░░░░░░░░░░░░░ 214/369 lit" */
+export function progressBar(lit: number, total: number, width = PROGRESS_WIDTH): string {
+  const filled = total === 0 ? 0 : Math.min(width, Math.round((lit / total) * width));
+  return `${'█'.repeat(filled)}${'░'.repeat(width - filled)} ${lit}/${total} lit`;
+}
+
+/** Text that renders as itself on GitHub: no HTML, links, emphasis or table breaks. */
+export function escapeMarkdown(text: string): string {
+  return text
+    .replaceAll('\n', ' ')
+    .replaceAll(/[\\`*_[\]<>|#]/g, (character) => `\\${character}`)
+    .replaceAll('&', '&amp;');
+}
+
+const md = escapeMarkdown;
+
+/** A path or other literal as inline code, safe in a table. */
+function code(text: string): string {
+  return `\`${text.replaceAll('`', "'").replaceAll('|', '\\|').replaceAll('\n', ' ')}\``;
+}
+
+function table(header: readonly string[], rows: readonly string[][], align: readonly string[]): string[] {
+  return [`| ${header.join(' | ')} |`, `|${align.join('|')}|`, ...rows.map((row) => `| ${row.join(' | ')} |`)];
+}
+
+function stats(model: ReportModel): string[] {
+  const tiles = statTiles(model);
+  return table(
+    ['', ...tiles.map((tile) => md(tile.label))],
+    [['**Count**', ...tiles.map((tile) => `**${md(tile.value)}**`)], ['', ...tiles.map((tile) => md(tile.note))]],
+    ['---', ...tiles.map(() => '---:')],
+  );
+}
+
+function curve(model: ReportModel): string[] {
+  if (model.curve.length === 0) {
+    return ['No file has finished yet, so there is no curve to draw.'];
+  }
+  return table(
+    ['Hour', 'First-attempt success', 'Files', 'Lessons recalled', 'Lessons learned'],
+    model.curve.map((point) => [
+      String(point.hour),
+      point.rate === undefined ? '–' : `${Math.round(point.rate * 100)}%`,
+      `${point.firstAttemptLit}/${point.files}`,
+      String(point.lessonsUsed),
+      String(point.lessonsLearned),
+    ]),
+    ['---:', '---:', '---:', '---:', '---:'],
+  );
+}
+
+function held(model: ReportModel): string[] {
+  if (model.held.length === 0) {
+    return ['Nothing held. Every lamp the crew reached is lit.'];
+  }
+  return table(
+    ['File', 'Attempts', 'What stopped it', 'Where it stands'],
+    model.held.map((file) => [
+      code(file.path),
+      String(file.attempts),
+      `**${md(file.check)}** ${md(file.detail)}`,
+      file.commit ? `commit ${code(file.commit.slice(0, 7))}` : `unchanged in ${code(model.targetRepo)}`,
+    ]),
+    ['---', '---:', '---', '---'],
+  );
+}
+
+function lessons(model: ReportModel): string[] {
+  if (model.lessons.length === 0) {
+    return ['No lessons tonight: nothing failed in a way worth remembering.'];
+  }
+  return model.lessons.map((lesson, index) => {
+    const tags = lesson.tags.map((tag) => code(tag)).join(' ');
+    const check = lesson.failedCheck ? ` (${md(lesson.failedCheck)})` : '';
+    const source = lesson.learnedFrom ? `taught by ${code(lesson.learnedFrom)}${check}` : 'source not recorded';
+    return `${index + 1}. ${md(lesson.text)}  \n   ${[tags, source].filter((part) => part !== '').join(' · ')}`;
+  });
+}
+
+function log(model: ReportModel, offset: number): string[] {
+  if (model.incidents.length === 0) {
+    return ['A quiet night: nothing in the log worth telling.'];
+  }
+  return model.incidents.map((incident) => `- \`${formatClock(incident.at, offset)}\` ${md(incident.text)}`);
+}
+
+/** The Morning Ledger as GitHub-flavoured Markdown: the same report as the page, with a text progress bar for the map. */
+export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}): string {
+  const offset = options.utcOffsetMinutes ?? 0;
+  return [
+    `# ${md(headline(model))}`,
+    '',
+    `_The Morning Ledger for ${code(model.targetRepo)}_ · ${md(subline(model))}`,
+    '',
+    '```text',
+    progressBar(model.counts.lit, model.total),
+    '```',
+    '',
+    ...stats(model),
+    '',
+    '## The crew got better through the night',
+    '',
+    ...curve(model),
+    '',
+    '## Needs a human',
+    '',
+    ...held(model),
+    '',
+    '## Lessons learned tonight',
+    '',
+    ...lessons(model),
+    '',
+    `## The night's log (${formatOffset(offset)})`,
+    '',
+    ...log(model, offset),
+    '',
+    '---',
+    '',
+    `Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon. Written ${md(model.generatedAt)} from run ${code(model.runId)}; ${formatNumber(model.total)} files planned.`,
+    '',
+  ].join('\n');
+}

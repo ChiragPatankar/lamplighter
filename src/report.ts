@@ -1,0 +1,472 @@
+import { posix } from 'node:path';
+import type { LearnedLesson } from './lessons.ts';
+import { type CurvePoint, type FileStatus, type Ledger, type LedgerFile, learningCurve, type StatusCounts, summarize } from './state.ts';
+
+/** One line of events.jsonl. */
+export interface NightEvent {
+  at: string;
+  agent: string;
+  event: string;
+  [key: string]: unknown;
+}
+
+/** Everything the Morning Ledger is made from. */
+export interface ReportInputs {
+  ledger: Ledger;
+  events: readonly NightEvent[];
+  lessons: readonly LearnedLesson[];
+  /** Each ledger path's size in lines; a missing path counts as 0. */
+  lines: Readonly<Record<string, number>>;
+  /** When the report is written. */
+  now: Date;
+}
+
+export interface ReportFile {
+  path: string;
+  status: FileStatus;
+  attempts: number;
+  lines: number;
+  sabotage?: LedgerFile['sabotage'];
+  lessonsUsed: number;
+  /** Milliseconds since the night started; undefined when unknown. */
+  startedAt?: number;
+  finishedAt?: number;
+  durationMs?: number;
+}
+
+export interface District {
+  /** The folder, e.g. "source/internal". */
+  path: string;
+  /** Its name in the city, e.g. "The Workshops". */
+  name: string;
+  files: ReportFile[];
+}
+
+export interface ReportCurvePoint {
+  hour: number;
+  files: number;
+  firstAttemptLit: number;
+  /** From 0 to 1; undefined in an hour when only lessons were learned. */
+  rate?: number;
+  lessonsUsed: number;
+  lessonsLearned: number;
+}
+
+export interface HeldFile {
+  path: string;
+  attempts: number;
+  /** The check that held it, e.g. "test" or "saboteur". */
+  check: string;
+  detail: string;
+  commit?: string;
+}
+
+export interface ReportLesson {
+  text: string;
+  tags: string[];
+  learnedFrom?: string;
+  failedCheck?: string;
+  learnedAt: string;
+}
+
+export type IncidentKind = 'shift' | 'restart' | 'resume' | 'interrupted' | 'break' | 'stale_tirion';
+
+export interface Incident {
+  at: string;
+  kind: IncidentKind;
+  text: string;
+}
+
+export interface TirionUsage {
+  /** Every Tirion run: migrations plus the Saboteur's attacks. */
+  runs: number;
+  migrations: number;
+  attacks: number;
+  /** Tokens the migrations reported. */
+  tokens: number;
+  /** Tokens per migration that reported any, rounded; 0 without any. */
+  tokensPerRun: number;
+}
+
+export interface ReportModel {
+  runId: string;
+  targetRepo: string;
+  generatedAt: string;
+  night: { start: string; end: string; durationMs: number };
+  total: number;
+  counts: StatusCounts;
+  /** Files with at least one attempt. */
+  attempted: number;
+  survived: number;
+  restarts: number;
+  files: ReportFile[];
+  districts: District[];
+  curve: ReportCurvePoint[];
+  held: HeldFile[];
+  lessons: ReportLesson[];
+  incidents: Incident[];
+  tirion: TirionUsage;
+}
+
+const HOUR_MS = 3_600_000;
+const MAX_DETAIL_CHARS = 160;
+
+/** The events in events.jsonl; a line that is not an event (e.g. cut short by a crash) is skipped. */
+export function parseEvents(text: string): NightEvent[] {
+  const events: NightEvent[] = [];
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') {
+      continue;
+    }
+    try {
+      const value: unknown = JSON.parse(line);
+      if (isEvent(value)) {
+        events.push(value);
+      }
+    } catch {
+      // A torn last line after a crash: nothing to report from it.
+    }
+  }
+  return events;
+}
+
+function isEvent(value: unknown): value is NightEvent {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return typeof record.at === 'string' && typeof record.event === 'string' && !Number.isNaN(Date.parse(record.at));
+}
+
+/** A file's size in lines, as an editor counts them. */
+export function countLines(text: string): number {
+  if (text === '') {
+    return 0;
+  }
+  return text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+}
+
+const DISTRICT_NAMES: Record<string, string> = {
+  internal: 'The Workshops',
+  lib: 'The Library',
+  utils: 'The Market',
+  util: 'The Market',
+  helpers: 'The Market',
+  components: 'The Arcade',
+  test: 'The Proving Grounds',
+  tests: 'The Proving Grounds',
+  core: 'The Citadel',
+  api: 'The Harbour',
+};
+
+function titleCase(word: string): string {
+  return word
+    .split(/[-_.\s]+/)
+    .filter((part) => part !== '')
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/** The shallowest folder is the Old Town; a known folder name gets its own name, any other a Quarter. */
+export function districtName(folder: string, isOldTown: boolean): string {
+  if (isOldTown) {
+    return 'The Old Town';
+  }
+  const base = posix.basename(folder);
+  return DISTRICT_NAMES[base] ?? `The ${titleCase(base) || 'Outer'} Quarter`;
+}
+
+function depth(folder: string): number {
+  return folder === '.' ? 0 : folder.split('/').length;
+}
+
+/** Files grouped by folder, folders in order of their first file, files in the Surveyor's order. */
+export function groupDistricts(files: readonly ReportFile[]): District[] {
+  const byFolder = new Map<string, ReportFile[]>();
+  for (const file of files) {
+    const folder = posix.dirname(file.path);
+    const group = byFolder.get(folder) ?? [];
+    group.push(file);
+    byFolder.set(folder, group);
+  }
+  const folders = [...byFolder.keys()];
+  const shallowest = Math.min(...folders.map(depth));
+  const oldTown = folders.find((folder) => depth(folder) === shallowest);
+  return folders.map((folder) => ({
+    path: folder,
+    name: districtName(folder, folder === oldTown),
+    files: byFolder.get(folder) ?? [],
+  }));
+}
+
+function msSince(start: number, iso: string | undefined): number | undefined {
+  if (!iso) {
+    return undefined;
+  }
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - start);
+}
+
+function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<string, number>>): ReportFile {
+  return {
+    path: file.path,
+    status: file.status,
+    attempts: file.attempts,
+    lines: lines[file.path] ?? 0,
+    sabotage: file.sabotage,
+    lessonsUsed: file.lessonsUsed ?? 0,
+    startedAt: msSince(start, file.startedAt),
+    finishedAt: msSince(start, file.finishedAt),
+    durationMs: file.durationMs,
+  };
+}
+
+function firstLine(text: string): string {
+  const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? '';
+  const trimmed = line.trim();
+  return trimmed.length > MAX_DETAIL_CHARS ? `${trimmed.slice(0, MAX_DETAIL_CHARS - 1)}…` : trimmed;
+}
+
+const CHECK_PREFIX = /^([a-z]+) failed: ([\s\S]*)$/;
+
+/** Which check held the file, and what it said, short. */
+export function describeHold(file: LedgerFile): { check: string; detail: string } {
+  const reason = file.reason ?? '';
+  if (file.sabotage === 'broken' && reason.startsWith('The Saboteur')) {
+    return { check: 'saboteur', detail: firstLine(file.sabotageReason ?? reason) };
+  }
+  const failed = CHECK_PREFIX.exec(reason);
+  if (failed) {
+    return { check: failed[1], detail: firstLine(failed[2]) };
+  }
+  const colon = reason.indexOf(': ');
+  if (colon > 0 && colon < 40) {
+    return { check: reason.slice(0, colon), detail: firstLine(reason.slice(colon + 2)) };
+  }
+  return { check: 'inspection', detail: firstLine(reason) || 'no reason recorded' };
+}
+
+function heldFiles(ledger: Ledger): HeldFile[] {
+  return ledger.files
+    .filter((file) => file.status === 'held')
+    .map((file) => ({ path: file.path, attempts: file.attempts, ...describeHold(file), commit: file.commit }));
+}
+
+function hourOf(start: number, iso: string): number {
+  return Math.max(0, Math.floor((Date.parse(iso) - start) / HOUR_MS)) + 1;
+}
+
+/** The learning curve with the lessons learned in each hour; an hour with lessons but no finished file has no rate. */
+export function curveWithLessons(curve: readonly CurvePoint[], lessons: readonly LearnedLesson[], start: number): ReportCurvePoint[] {
+  const hours = new Map<number, ReportCurvePoint>();
+  for (const point of curve) {
+    hours.set(point.hour, { ...point, lessonsLearned: 0 });
+  }
+  for (const lesson of lessons) {
+    if (Number.isNaN(Date.parse(lesson.learnedAt))) {
+      continue;
+    }
+    const hour = hourOf(start, lesson.learnedAt);
+    const point = hours.get(hour) ?? { hour, files: 0, firstAttemptLit: 0, lessonsUsed: 0, lessonsLearned: 0 };
+    point.lessonsLearned += 1;
+    hours.set(hour, point);
+  }
+  return [...hours.values()].sort((a, b) => a.hour - b.hour);
+}
+
+function str(event: NightEvent, key: string): string {
+  const value = event[key];
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '?';
+}
+
+function num(event: NightEvent, key: string): number | undefined {
+  const value = event[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function resumedCounts(event: NightEvent): string {
+  const counts = event.counts;
+  if (typeof counts !== 'object' || counts === null) {
+    return '';
+  }
+  const { lit, held } = counts as Partial<StatusCounts>;
+  return typeof lit === 'number' && typeof held === 'number' ? `, with ${lit} lit and ${held} held` : '';
+}
+
+function resumedFileText(event: NightEvent): string {
+  const next = Array.isArray(event.next) && typeof event.next[0] === 'string' ? event.next[0] : 'the start';
+  const completed = Array.isArray(event.completed) ? event.completed : [];
+  const skipped = completed.filter((step): step is string => typeof step === 'string' && step !== 'input');
+  const skipping = skipped.length > 0 ? `, skipping ${skipped.join(', ')}` : '';
+  return `Picked up ${str(event, 'path')} at step ${next}${skipping}`;
+}
+
+type Describe = (event: NightEvent) => string;
+
+const INCIDENTS: Record<string, [IncidentKind, Describe]> = {
+  plan: ['shift', (event) => `The night began: the Surveyor planned ${plural(num(event, 'fileCount') ?? 0, 'file')}`],
+  resume: ['restart', (event) => `Restart #${str(event, 'resumedCount')}: the crew came back${resumedCounts(event)}`],
+  resume_file: ['resume', resumedFileText],
+  interrupted: ['interrupted', (event) => `The shift was interrupted (${str(event, 'signal')})`],
+  break: ['break', (event) => `Provider limit on ${str(event, 'path')}: the crew took a ${str(event, 'minutes')} minute break`],
+  stale_tirion_stopped: ['stale_tirion', (event) => `Stopped a leftover Tirion from an earlier shift (pid ${str(event, 'pid')})`],
+  shift_end: ['shift', (event) => `The shift ended (${str(event, 'stopReason')})`],
+};
+
+/** The night's notable moments, oldest first. */
+export function incidents(events: readonly NightEvent[]): Incident[] {
+  const found: Incident[] = [];
+  for (const event of events) {
+    const incident = INCIDENTS[event.event];
+    if (incident) {
+      found.push({ at: event.at, kind: incident[0], text: incident[1](event) });
+    }
+  }
+  return found.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+export function tirionUsage(events: readonly NightEvent[]): TirionUsage {
+  const migrations = events.filter((event) => event.event === 'lamplight');
+  const attacks = events.filter((event) => event.event === 'sabotage' && event.verdict !== 'skipped').length;
+  const reported = migrations.map((event) => num(event, 'tokens')).filter((tokens): tokens is number => tokens !== undefined);
+  const tokens = reported.reduce((sum, value) => sum + value, 0);
+  return {
+    runs: migrations.length + attacks,
+    migrations: migrations.length,
+    attacks,
+    tokens,
+    tokensPerRun: reported.length > 0 ? Math.round(tokens / reported.length) : 0,
+  };
+}
+
+/** The night runs from the ledger's start, or an earlier event, to the latest event or finished file. */
+function nightSpan(ledger: Ledger, events: readonly NightEvent[]): { start: number; end: number } {
+  const times = [
+    ...events.map((event) => Date.parse(event.at)),
+    ...ledger.files.map((file) => (file.finishedAt ? Date.parse(file.finishedAt) : Number.NaN)),
+  ].filter((time) => !Number.isNaN(time));
+  const started = Date.parse(ledger.run.startedAt);
+  const start = Math.min(Number.isNaN(started) ? Infinity : started, ...times);
+  const safeStart = Number.isFinite(start) ? start : 0;
+  return { start: safeStart, end: Math.max(safeStart, ...times) };
+}
+
+/** The Morning Ledger's content, from the ledger, the events and the lessons. */
+export function buildReport({ ledger, events, lessons, lines, now }: ReportInputs): ReportModel {
+  const { start, end } = nightSpan(ledger, events);
+  const files = ledger.files.map((file) => reportFile(file, start, lines));
+  return {
+    runId: ledger.run.id,
+    targetRepo: ledger.run.targetRepo,
+    generatedAt: now.toISOString(),
+    night: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), durationMs: end - start },
+    total: ledger.files.length,
+    counts: summarize(ledger),
+    attempted: ledger.files.filter((file) => file.attempts > 0).length,
+    survived: ledger.files.filter((file) => file.status === 'lit' && file.sabotage === 'survived').length,
+    restarts: ledger.run.resumedCount,
+    files,
+    districts: groupDistricts(files),
+    curve: curveWithLessons(learningCurve(ledger), lessons, start),
+    held: heldFiles(ledger),
+    lessons: lessons.map(({ text, tags, learnedFrom, failedCheck, learnedAt }) => ({ text, tags, learnedFrom, failedCheck, learnedAt })),
+    incidents: incidents(events),
+    tirion: tirionUsage(events),
+  };
+}
+
+// --- Formatting shared by both renderers ---
+
+/** e.g. "7 h 12 min", "42 min" or "under a minute". */
+export function formatDuration(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) {
+    return 'under a minute';
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours === 0 ? `${minutes} min` : `${hours} h ${minutes % 60} min`;
+}
+
+/** "Saboteur: survived · 42s" style seconds: "42s", "3 min 5s". */
+export function formatSeconds(ms: number | undefined): string {
+  if (ms === undefined) {
+    return 'unknown';
+  }
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)} min ${seconds % 60}s`;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** The wall-clock time, e.g. "01:42", at a UTC offset in minutes. */
+export function formatClock(at: string | number, utcOffsetMinutes: number): string {
+  const shifted = new Date((typeof at === 'number' ? at : Date.parse(at)) + utcOffsetMinutes * 60_000);
+  return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
+}
+
+/** e.g. "UTC", "UTC+05:30", "UTC-08:00". */
+export function formatOffset(utcOffsetMinutes: number): string {
+  if (utcOffsetMinutes === 0) {
+    return 'UTC';
+  }
+  const sign = utcOffsetMinutes > 0 ? '+' : '-';
+  const minutes = Math.abs(utcOffsetMinutes);
+  return `UTC${sign}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
+export function formatNumber(value: number): string {
+  return value.toLocaleString('en-US');
+}
+
+/** "Overnight, the crew lit 214 of 369 lamps." */
+export function headline(model: ReportModel): string {
+  return `Overnight, the crew lit ${formatNumber(model.counts.lit)} of ${formatNumber(model.total)} ${model.total === 1 ? 'lamp' : 'lamps'}.`;
+}
+
+/** "A night of 7 h 12 min · 230 files attempted · 9 held for a human" */
+export function subline(model: ReportModel): string {
+  return [
+    `A night of ${formatDuration(model.night.durationMs)}`,
+    `${plural(model.attempted, 'file')} attempted`,
+    `${formatNumber(model.counts.held)} held for a human`,
+  ].join(' · ');
+}
+
+export interface StatTile {
+  label: string;
+  value: string;
+  note: string;
+}
+
+export function statTiles(model: ReportModel): StatTile[] {
+  const { counts, tirion } = model;
+  const percent = model.total === 0 ? 0 : Math.round((counts.lit / model.total) * 100);
+  const tokens = tirion.tokens > 0 ? ` · ${formatNumber(tirion.tokensPerRun)} tokens each` : '';
+  return [
+    { label: 'Lit', value: formatNumber(counts.lit), note: `${percent}% of the city` },
+    { label: 'Held for you', value: formatNumber(counts.held), note: counts.held === 0 ? 'nothing needs a human' : 'need a human' },
+    { label: 'Survived the Saboteur', value: formatNumber(model.survived), note: 'property tests, old vs new' },
+    { label: 'Lessons learned', value: formatNumber(model.lessons.length), note: 'kept in Omega memory' },
+    { label: 'Restarts survived', value: formatNumber(model.restarts), note: 'resumed from checkpoints' },
+    { label: 'Tirion runs', value: formatNumber(tirion.runs), note: `${tirion.migrations} migrations · ${tirion.attacks} attacks${tokens}` },
+  ];
+}
+
+/** "Saboteur: survived" in words, or nothing for a file never attacked. */
+export function sabotageText(verdict: LedgerFile['sabotage']): string {
+  return verdict ? `Saboteur: ${verdict}` : 'Saboteur: not attacked';
+}
+
+export const STATUS_WORDS: Record<FileStatus, string> = {
+  pending: 'not reached',
+  in_progress: 'in progress',
+  lit: 'lit',
+  held: 'held for a human',
+  deferred: 'deferred',
+};
