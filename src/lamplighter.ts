@@ -6,7 +6,7 @@ import {
   type ToolDefinition,
 } from '@future-agi/omega-core';
 import type { Crew, LamplightResult } from './crew.ts';
-import { excerpt } from './exec.ts';
+import { combinedOutput, type Exec, excerpt } from './exec.ts';
 import { resetWorkingTree, toTsPath } from './git.ts';
 
 export interface TaskInput {
@@ -37,10 +37,15 @@ export function buildTask({ path, typecheck, test, retryReason }: TaskInput): st
 
 export const TIRION_PROMPT = 'Do the migration task given on standard input.';
 
-export function tirionArgs(options: { timeoutSeconds: number; model: string; effort: string }): string[] {
+/** Tags Tirion's command line with the run, so a Tirion orphaned by a killed night can be found: `[lamplighter:<runId>]`. */
+export function tirionMarker(runId: string): string {
+  return `[lamplighter:${runId}]`;
+}
+
+export function tirionArgs(options: { runId: string; timeoutSeconds: number; model: string; effort: string }): string[] {
   return [
     '--prompt',
-    TIRION_PROMPT,
+    `${tirionMarker(options.runId)} ${TIRION_PROMPT}`,
     '--format',
     'result-json',
     '--timeout',
@@ -168,10 +173,82 @@ export function parseTirionRun(run: TirionRun, durationMs: number): LamplightRes
 /** Grace beyond Tirion's own --timeout before the runner kills it. */
 const KILL_GRACE_MS = 60_000;
 
-/** One attempt at one file: reset the tree (so a re-run after a crash starts clean), then run Tirion. */
+export interface StopOptions {
+  /** How long a stopped Tirion gets to exit after SIGTERM before it is sent SIGKILL. */
+  graceMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export const STOP_GRACE_MS = 5_000;
+const STOP_POLL_MS = 100;
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function escapeRegex(text: string): string {
+  return text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+}
+
+/** Pids of running processes whose command line carries the run's marker (pgrep exits 1 when there are none). */
+async function findTirion(exec: Exec, runId: string): Promise<number[]> {
+  const result = await exec('pgrep', ['-f', escapeRegex(tirionMarker(runId))], '/');
+  if (result.exitCode === 1) {
+    return [];
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(`pgrep failed (exit ${result.exitCode}): ${excerpt(combinedOutput(result), 200)}`);
+  }
+  return result.stdout
+    .split(/\s+/)
+    .map(Number)
+    .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+}
+
+/** Stops every Tirion of this run: SIGTERM, up to `graceMs` to exit, then SIGKILL. Returns the pids it found. */
+export async function stopTirion(exec: Exec, runId: string, options: StopOptions = {}): Promise<number[]> {
+  const { graceMs = STOP_GRACE_MS, pollMs = STOP_POLL_MS, sleep = defaultSleep } = options;
+  const pids = await findTirion(exec, runId);
+  if (pids.length === 0) {
+    return [];
+  }
+  await exec('kill', ['-TERM', ...pids.map(String)], '/');
+  let survivors = pids;
+  for (let waited = 0; waited < graceMs && survivors.length > 0; waited += pollMs) {
+    await sleep(pollMs);
+    const running = await findTirion(exec, runId);
+    survivors = survivors.filter((pid) => running.includes(pid));
+  }
+  if (survivors.length > 0) {
+    await exec('kill', ['-KILL', ...survivors.map(String)], '/');
+  }
+  return pids;
+}
+
+/**
+ * Stops a Tirion an earlier shift of this run left behind: killing the night does not reach Tirion,
+ * which runs in its own session, and two writers on one working tree are unsafe.
+ */
+export async function sweepStaleTirion(crew: Crew, options: StopOptions = {}): Promise<void> {
+  let stopped: number[];
+  try {
+    stopped = await stopTirion(crew.exec, crew.ledger.run.id, options);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    crew.log.line('lamplighter', `could not look for a leftover Tirion: ${reason}`);
+    return;
+  }
+  for (const pid of stopped) {
+    crew.log.line('lamplighter', `stopped a leftover Tirion from an earlier shift (pid ${pid})`);
+    crew.log.event('lamplighter', 'stale_tirion_stopped', { pid });
+  }
+}
+
+/** One attempt at one file: stop any leftover Tirion, reset the tree (so a re-run after a crash starts clean), then run Tirion. */
 export async function lamplight(crew: Crew, path: string): Promise<LamplightResult> {
   const { config, log } = crew;
   const startedAt = Date.now();
+  // Before the reset, so the reset cannot race a live writer.
+  await sweepStaleTirion(crew);
   await resetWorkingTree(crew.exec, config.repo, config.include);
 
   const file = crew.ledger.files.find((candidate) => candidate.path === path);
@@ -182,7 +259,7 @@ export async function lamplight(crew: Crew, path: string): Promise<LamplightResu
     id: 'tirion',
     name: 'Tirion',
     command: config.tirionBin,
-    args: tirionArgs({ timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort }),
+    args: tirionArgs({ runId: crew.ledger.run.id, timeoutSeconds: config.timeoutSeconds, model: crew.model, effort: crew.effort }),
     timeoutMs: config.timeoutSeconds * 1000 + KILL_GRACE_MS,
     env: identityEnv(),
   });

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTask, identityEnv, parseTirionRun, TIRION_PROMPT, tirionArgs } from '../src/lamplighter.ts';
+import type { CommandResult, Exec } from '../src/exec.ts';
+import { buildTask, identityEnv, parseTirionRun, sweepStaleTirion, TIRION_PROMPT, tirionArgs } from '../src/lamplighter.ts';
+import { createLedger } from '../src/state.ts';
+import { testConfig, testCrew } from './helpers.ts';
 
 const task = { path: 'source/adjust.js', typecheck: 'npm run typecheck', test: 'npm test' };
 
@@ -29,9 +32,9 @@ test('buildTask includes the previous inspection failure on a retry', () => {
 });
 
 test('tirionArgs runs a headless result-json prompt with the chosen model', () => {
-  assert.deepEqual(tirionArgs({ timeoutSeconds: 900, model: 'claude-sonnet-5-5', effort: 'medium' }), [
+  assert.deepEqual(tirionArgs({ runId: 'night-1', timeoutSeconds: 900, model: 'claude-sonnet-5-5', effort: 'medium' }), [
     '--prompt',
-    TIRION_PROMPT,
+    `[lamplighter:night-1] ${TIRION_PROMPT}`,
     '--format',
     'result-json',
     '--timeout',
@@ -41,6 +44,64 @@ test('tirionArgs runs a headless result-json prompt with the chosen model', () =
     '--reasoning-effort',
     'medium',
   ]);
+});
+
+/** A fake exec for the sweep: each pgrep answers with the next pid list (none once they run out). */
+function sweepExec(pgrepAnswers: string[][]): { exec: Exec; calls: string[] } {
+  const calls: string[] = [];
+  const exec: Exec = async (file, args) => {
+    calls.push([file, ...args].join(' '));
+    if (file === 'pgrep') {
+      const pids = pgrepAnswers.shift() ?? [];
+      return { exitCode: pids.length > 0 ? 0 : 1, stdout: pids.map((pid) => `${pid}\n`).join(''), stderr: '' };
+    }
+    return { exitCode: 0, stdout: '', stderr: '' } satisfies CommandResult;
+  };
+  return { exec, calls };
+}
+
+function sweepCrew(exec: Exec) {
+  const config = testConfig('/repo');
+  const ledger = createLedger({ targetRepo: '/repo', files: [], id: 'night-2026-12-18T01:02:03.456Z' });
+  return testCrew(config, { exec, ledger });
+}
+
+const PGREP = 'pgrep -f \\[lamplighter:night-2026-12-18T01:02:03\\.456Z\\]';
+const noWait = { sleep: async () => {} };
+
+test('the sweep finds nothing to stop and logs nothing', async () => {
+  const { exec, calls } = sweepExec([]);
+  const crew = sweepCrew(exec);
+  await sweepStaleTirion(crew, noWait);
+  assert.deepEqual(calls, [PGREP]);
+  assert.deepEqual(crew.log.lines, []);
+});
+
+test('the sweep stops a leftover Tirion with SIGTERM', async () => {
+  const { exec, calls } = sweepExec([['15688', '15690'], ['15690'], []]);
+  const crew = sweepCrew(exec);
+  await sweepStaleTirion(crew, noWait);
+  assert.deepEqual(calls, [PGREP, 'kill -TERM 15688 15690', PGREP, PGREP]);
+  assert.deepEqual(crew.log.lines, [
+    '[lamplighter] stopped a leftover Tirion from an earlier shift (pid 15688)',
+    '[lamplighter] stopped a leftover Tirion from an earlier shift (pid 15690)',
+  ]);
+});
+
+test('the sweep sends SIGKILL to a Tirion still running after the grace period', async () => {
+  const { exec, calls } = sweepExec([['15688', '15690'], ['15688', '777'], ['15688']]);
+  const crew = sweepCrew(exec);
+  const slept: number[] = [];
+  await sweepStaleTirion(crew, { graceMs: 200, pollMs: 100, sleep: async (ms) => void slept.push(ms) });
+  assert.deepEqual(slept, [100, 100]);
+  assert.deepEqual(calls, [PGREP, 'kill -TERM 15688 15690', PGREP, PGREP, 'kill -KILL 15688']);
+  assert.equal(crew.log.lines.length, 2);
+});
+
+test('a failing pgrep is logged and does not stop the shift', async () => {
+  const crew = sweepCrew(async () => ({ exitCode: 127, stdout: '', stderr: 'spawn pgrep ENOENT' }));
+  await sweepStaleTirion(crew, noWait);
+  assert.deepEqual(crew.log.lines, ['[lamplighter] could not look for a leftover Tirion: pgrep failed (exit 127): spawn pgrep ENOENT']);
 });
 
 test('parses a finished migration', () => {

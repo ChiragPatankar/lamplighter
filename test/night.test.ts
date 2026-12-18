@@ -132,6 +132,8 @@ function startNight({ work, configPath }: PlugSetup, tirionBin: string): ChildPr
     cwd: ROOT,
     env: { ...process.env, LAMPLIGHTER_TIRION_BIN: tirionBin },
     stdio: 'ignore',
+    // Its own process group, so the plug can be pulled on the whole group, as closing a terminal does.
+    detached: true,
   });
 }
 
@@ -149,32 +151,66 @@ async function waitFor(condition: () => boolean, timeoutMs = 30_000): Promise<vo
   }
 }
 
-/** Kills the night with SIGKILL, and the hung helper it left behind. */
-async function pullThePlug(child: ChildProcess, pidFile: string): Promise<void> {
-  const exit = exited(child);
-  child.kill('SIGKILL');
-  await exit;
+function isRunning(pid: number): boolean {
   try {
-    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    process.kill(pid, 0);
+    return true;
   } catch {
-    // already gone
+    return false;
   }
 }
+
+function killIfRunning(pid: number): void {
+  if (isRunning(pid)) {
+    process.kill(pid, 'SIGKILL');
+  }
+}
+
+/** Kills the night's process group with SIGKILL, and the hung helper it left behind when given its pid file. */
+async function pullThePlug(child: ChildProcess, pidFile?: string): Promise<void> {
+  const exit = exited(child);
+  process.kill(-(child.pid as number), 'SIGKILL');
+  await exit;
+  if (pidFile) {
+    killIfRunning(Number(readFileSync(pidFile, 'utf8')));
+  }
+}
+
+function heartbeats(file: string): number {
+  return existsSync(file) ? readFileSync(file, 'utf8').length : 0;
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function nightLog(work: string): string {
   return readFileSync(join(work, 'runs', LOG_FILE), 'utf8');
 }
 
-test('pulling the plug while Tirion works on file 2 resumes without redoing file 1', async () => {
+test('pulling the plug while Tirion works on file 2 stops the leftover Tirion and resumes without redoing file 1', async () => {
   const setup = plugSetup();
   const tirion = fakeTirion(setup.work, { hangOn: 'source/b.js' });
 
   const night = startNight(setup, tirion.bin);
   await waitFor(() => existsSync(tirion.pidFile));
-  await pullThePlug(night, tirion.pidFile);
-  assert.deepEqual(commitSubjects(setup.repo), [LIT_ALL[2], LIT_ALL[3]]);
+  await pullThePlug(night);
+  const stalePid = Number(readFileSync(tirion.pidFile, 'utf8'));
+  try {
+    // Tirion runs in its own session: it outlives the night and keeps working on the repo.
+    const beforeRestart = heartbeats(tirion.heartbeatFile);
+    await waitFor(() => heartbeats(tirion.heartbeatFile) > beforeRestart);
+    assert.equal(isRunning(stalePid), true);
+    assert.deepEqual(commitSubjects(setup.repo), [LIT_ALL[2], LIT_ALL[3]]);
 
-  assert.equal(await exited(startNight(setup, tirion.bin)), 0);
+    assert.equal(await exited(startNight(setup, tirion.bin)), 0);
+
+    assert.equal(isRunning(stalePid), false);
+    const afterRestart = heartbeats(tirion.heartbeatFile);
+    await pause(300);
+    assert.equal(heartbeats(tirion.heartbeatFile), afterRestart, 'the leftover Tirion is still writing');
+  } finally {
+    killIfRunning(stalePid);
+  }
+  assert.match(nightLog(setup.work), new RegExp(`\\[lamplighter\\] stopped a leftover Tirion from an earlier shift \\(pid ${stalePid}\\)\\n`));
 
   assert.deepEqual(calls(tirion.callsFile), ['source/a.js', 'source/b.js', 'source/b.js', 'source/c.js']);
   assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);

@@ -2,6 +2,7 @@ import type { LamplighterConfig } from './config.ts';
 import { type Crew, DEFAULT_EFFORT, DEFAULT_MODEL, type RecordResult } from './crew.ts';
 import { combinedOutput, type Exec, excerpt, execCommand } from './exec.ts';
 import { push } from './git.ts';
+import { sweepStaleTirion } from './lamplighter.ts';
 import type { NightLog } from './log.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
@@ -155,6 +156,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const deadline = options.hours === undefined ? Infinity : clock().getTime() + options.hours * HOUR_MS;
   const remainingMs = () => deadline - clock().getTime();
   log.line('crew', formatHeader(ledger));
+  await sweepStaleTirion(crew);
 
   let processed = 0;
   let breakMinutes = FIRST_BREAK_MINUTES;

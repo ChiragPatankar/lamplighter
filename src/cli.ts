@@ -1,7 +1,9 @@
 import { parseArgs } from 'node:util';
 import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from './crew.ts';
-import { createNightLog } from './log.ts';
+import { execBlocking, sleepBlocking } from './exec.ts';
+import { stopTirion } from './lamplighter.ts';
+import { createNightLog, type NightLog } from './log.ts';
 import { runNight } from './night.ts';
 import { loadLedger, summarize } from './state.ts';
 
@@ -39,6 +41,24 @@ function parseNumber(name: string, value: string | undefined): number | undefine
   return parsed;
 }
 
+/**
+ * Best effort: stops the running Tirion, which lives in its own session and would otherwise outlive the night.
+ * Everything here blocks the event loop, so the shift takes no further step before the process exits.
+ */
+async function stopRunningTirion(stateDir: string, log: NightLog): Promise<void> {
+  const ledger = loadLedger(stateDir);
+  if (!ledger) {
+    return;
+  }
+  try {
+    for (const pid of await stopTirion(execBlocking, ledger.run.id, { sleep: sleepBlocking })) {
+      log.line('lamplighter', `stopped the running Tirion (pid ${pid})`);
+    }
+  } catch (error) {
+    log.line('lamplighter', `could not stop the running Tirion: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function night(values: Values): Promise<void> {
   const options = {
     config: loadConfig(values.config),
@@ -59,7 +79,7 @@ async function night(values: Values): Promise<void> {
       // The ledger and checkpoint are written atomically after every step, so they are already safe.
       log.line('crew', 'shift interrupted');
       log.event('crew', 'interrupted', { signal });
-      process.exit(code);
+      void stopRunningTirion(options.stateDir, log).finally(() => process.exit(code));
     });
   }
   await runNight({ ...options, log });

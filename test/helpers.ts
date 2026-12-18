@@ -95,11 +95,14 @@ export interface FakeTirion {
   callsFile: string;
   /** Written with the hanging process's pid when it starts hanging. */
   pidFile: string;
+  /** The hanging process appends a line here every 50 ms until it is stopped. */
+  heartbeatFile: string;
 }
 
 /**
  * A stand-in for Tirion: reads the task from stdin, records the path, does the `git mv`
- * and prints a result-json report. With `hangOn`, the first call for that path hangs; with
+ * and prints a result-json report. With `hangOn`, the first call for that path hangs, writing to
+ * `heartbeatFile` like a Tirion still at work, and keeps going if its parent is killed; with
  * `providerDownOnce`, the first call exits 75 as if the provider were unreachable. A retry
  * (a task that names a previous failure) is recorded as `<path> retry`.
  */
@@ -107,6 +110,7 @@ export function fakeTirion(dir: string, options: { hangOn?: string; providerDown
   const bin = join(dir, 'fake-tirion.mjs');
   const callsFile = join(dir, 'tirion-calls.log');
   const pidFile = join(dir, 'tirion-hang.pid');
+  const heartbeatFile = join(dir, 'tirion-heartbeat.log');
   const marker = join(dir, 'tirion-hung');
   const script = `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -122,6 +126,7 @@ if (${JSON.stringify(options.providerDownOnce ?? false)} && !existsSync(${JSON.s
 if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.stringify(marker)})) {
   writeFileSync(${JSON.stringify(marker)}, '');
   writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  setInterval(() => appendFileSync(${JSON.stringify(heartbeatFile)}, 'working\\n'), 50);
   setTimeout(() => process.exit(1), 60000);
 } else {
   const tsPath = path.replace(/\\.js$/, '.ts');
@@ -132,5 +137,5 @@ if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.str
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
-  return { bin, callsFile, pidFile };
+  return { bin, callsFile, pidFile, heartbeatFile };
 }

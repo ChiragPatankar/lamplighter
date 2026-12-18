@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 export interface CommandResult {
   exitCode: number;
@@ -23,6 +23,22 @@ export const execCommand: Exec = (file, args, cwd) =>
     child.on('error', (error) => resolve({ exitCode: 127, stdout, stderr: `${stderr}${error.message}` }));
     child.on('close', (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
   });
+
+/**
+ * Like execCommand, but blocks the event loop until the program exits. A signal handler uses it so the
+ * shift cannot take another step (and touch the ledger) while it stops Tirion.
+ */
+export const execBlocking: Exec = (file, args, cwd) => {
+  const result = spawnSync(file, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const stderr = `${result.stderr ?? ''}${result.error ? result.error.message : ''}`;
+  return Promise.resolve({ exitCode: result.error ? 127 : (result.status ?? 1), stdout: result.stdout ?? '', stderr });
+};
+
+/** A sleep that blocks the event loop, for use with execBlocking. */
+export function sleepBlocking(ms: number): Promise<void> {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  return Promise.resolve();
+}
 
 /** Runs a configured command line (from lamplighter.config.json) through /bin/sh. */
 export function runShell(exec: Exec, command: string, cwd: string): Promise<CommandResult> {
