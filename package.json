@@ -1,0 +1,27 @@
+{
+  "name": "lamplighter",
+  "version": "0.1.0",
+  "description": "A crew of AI agents that migrates a JavaScript codebase to TypeScript overnight, one file at a time.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "night": "tsx src/cli.ts night"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.5.x",
+    "@future-agi/omega-memory": "1.5.x",
+    "@future-agi/omega-sdk": "1.5.x",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

@@ -161,3 +161,4 @@ vite.config.ts.timestamp-*
 .omega/
 state/
 *.tmp
+!runs/night-shift.log
