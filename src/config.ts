@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolveRepo } from './paths.ts';
 
 /** The Saboteur's settings (the `saboteur` section). */
 export interface SaboteurConfig {
@@ -52,17 +52,23 @@ const DEFAULTS = {
   },
 };
 
-/** Reads the config file; relative `repo` paths resolve against the file's directory. */
+/**
+ * Reads the config file; relative `repo` paths resolve against the file's directory. The repo must be a git
+ * repository inside the folder that holds the config file's folder (see resolveRepo); otherwise this throws.
+ */
 export function loadConfig(
   configPath: string = DEFAULT_CONFIG_FILE,
   env: NodeJS.ProcessEnv = process.env,
 ): LamplighterConfig {
   const raw = JSON.parse(readFileSync(configPath, 'utf8')) as RawConfig;
   const merged = { ...DEFAULTS, ...raw };
+  if (typeof merged.repo !== 'string') {
+    throw new TypeError(`repo must be a string in ${configPath}`);
+  }
   return {
     ...merged,
     saboteur: { ...DEFAULTS.saboteur, ...raw.saboteur },
-    repo: resolve(dirname(resolve(configPath)), merged.repo),
+    repo: resolveRepo(configPath, merged.repo),
     tirionBin: env.LAMPLIGHTER_TIRION_BIN ?? merged.tirionBin,
   };
 }

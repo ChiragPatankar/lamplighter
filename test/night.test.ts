@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
 import { LOG_FILE } from '../src/log.ts';
@@ -13,6 +13,8 @@ import { commitSubjects, fakeLessons, fakeTirion, git, gitRepo, memoryLog, tempD
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CLI = join(ROOT, 'src/cli.ts');
+/** The tsx loader, by URL: the CLI runs outside this checkout, where a bare `tsx` would not resolve. */
+const TSX = import.meta.resolve('tsx');
 const LIT_ALL = [
   'lamplighter: migrate source/c.js -> source/c.ts',
   'lamplighter: migrate source/b.js -> source/b.ts',
@@ -207,16 +209,18 @@ function plugSetup(overrides: Record<string, unknown> = {}): PlugSetup {
   const configPath = join(work, 'lamplighter.config.json');
   // The Saboteur attacks every file; its fake tests are plain Node scripts.
   const saboteur = { enabled: true, command: 'node' };
-  const config = { repo, include: ['source'], exclude: [], typecheck: 'true', test: 'true', saboteur, ...overrides };
+  // Both temp folders share a parent, the workspace the CLI confines the repo to, as with ../ramda.
+  const config = { repo: relative(work, repo), include: ['source'], exclude: [], typecheck: 'true', test: 'true', saboteur, ...overrides };
   writeFileSync(configPath, JSON.stringify(config));
   return { repo, work, configPath };
 }
 
+/** Runs the night CLI in `work`, so its config, state and runs paths are inside its working directory. */
 function startNight({ work, configPath }: PlugSetup, tirionBin: string, extraArgs: string[] = []): ChildProcess {
-  const args = ['--import', 'tsx', CLI, 'night', '--config', configPath, ...extraArgs];
-  args.push('--state-dir', join(work, 'state'), '--runs-dir', join(work, 'runs'));
+  const args = ['--import', TSX, CLI, 'night', '--config', basename(configPath), ...extraArgs];
+  args.push('--state-dir', 'state', '--runs-dir', 'runs');
   return spawn(process.execPath, args, {
-    cwd: ROOT,
+    cwd: work,
     env: { ...process.env, LAMPLIGHTER_TIRION_BIN: tirionBin },
     stdio: 'ignore',
     // Its own process group, so the plug can be pulled on the whole group, as closing a terminal does.

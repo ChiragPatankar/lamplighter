@@ -1,6 +1,7 @@
 import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
 import type { LearnedLesson } from './lessons.ts';
 import { type CurvePoint, type FileStatus, type Ledger, type LedgerFile, learningCurve, type StatusCounts, summarize } from './state.ts';
+import { trimEndWhere } from './text.ts';
 
 /** One line of events.jsonl. */
 export interface NightEvent {
@@ -358,7 +359,7 @@ export function tirionUsage(events: readonly NightEvent[]): TirionUsage {
 
 /** "owner/name" from a git remote URL (https, ssh or scp-style, with or without .git); undefined when none fits. */
 export function parseRemoteName(url: string): string | undefined {
-  const trimmed = url.trim().replace(/\/+$/, '').replace(/\.git$/, '');
+  const trimmed = trimEndWhere(url.trim(), (char) => char === '/').replace(/\.git$/, '');
   if (trimmed === '') {
     return undefined;
   }
@@ -383,7 +384,7 @@ export function parseRemoteName(url: string): string | undefined {
 }
 
 function folderName(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '');
+  const trimmed = trimEndWhere(path, (char) => char === '/' || char === '\\');
   return (win32.isAbsolute(trimmed) && !isAbsolute(trimmed) ? win32.basename(trimmed) : basename(trimmed)) || 'the repo';
 }
 

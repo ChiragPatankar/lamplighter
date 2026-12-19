@@ -46,6 +46,49 @@ test('parses relative imports and re-exports', () => {
   ]);
 });
 
+test('pins which import forms count, and which do not', () => {
+  const source = [
+    'import * as R from "./index.js";',
+    "import def, { x as y, $z } from './double.js';",
+    "export { a }\nfrom './split.js';",
+    "import\tdefault_ from\t'./tabs.js'",
+    "import x from 'pkg'; import y from './after-package.js';",
+    "import{ a } from './no-space-after-keyword.js';",
+    "import x from'./no-space-after-from.js';",
+    "import from './from-alone.js';",
+    "import x as './no-from.js';",
+    "export const path = './assigned.js';",
+    "reimport './not-a-keyword.js';",
+    "import './';",
+    "import '.hidden.js';",
+    "import '../up.js'; export * from \"../../two-up.js\";",
+    "import 'unclosed.js",
+  ].join('\n');
+  assert.deepEqual(parseRelativeImports(source), [
+    './index.js',
+    './double.js',
+    './split.js',
+    './tabs.js',
+    './after-package.js',
+    '../up.js',
+    '../../two-up.js',
+  ]);
+  assert.deepEqual(parseRelativeImports("import a from './a.js"), []);
+  assert.deepEqual(parseRelativeImports(''), []);
+});
+
+test('parses a long run of whitespace after the keyword in linear time', () => {
+  const source = `import${' '.repeat(100_000)}x`;
+  assert.deepEqual(parseRelativeImports(`${source}\nimport './a.js';`), ['./a.js']);
+  assert.deepEqual(parseRelativeImports(`import${'\t'.repeat(100_000)}'./b.js'`), ['./b.js']);
+});
+
+test('refuses to survey a directory outside the repo', () => {
+  const repo = fakeRepo();
+  assert.throws(() => surveyRepo(repo, { include: ['../elsewhere'] }), /repo file must stay inside/);
+  assert.throws(() => surveyRepo(repo, { include: [resolve(repo, '..')] }), /repo file must stay inside/);
+});
+
 test('orders files leaves first, breaking cycles alphabetically', () => {
   const survey = surveyRepo(fakeRepo(), RAMDA_SURVEY);
   assert.deepEqual(

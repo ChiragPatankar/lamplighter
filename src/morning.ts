@@ -4,6 +4,7 @@ import { execCommand } from './exec.ts';
 import { toTsPath } from './git.ts';
 import { type LearnedLesson, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { EVENTS_FILE, type NightLog } from './log.ts';
+import { isGitRepo } from './paths.ts';
 import { buildReport, countLines, parseEvents, type RepoIdentity, repoIdentity, type ReportInputs, type ReportModel } from './report.ts';
 import { renderHtml } from './render-html.ts';
 import { renderMarkdown } from './render-md.ts';
@@ -48,8 +49,14 @@ async function readLessons(stateDir: string): Promise<LearnedLesson[]> {
   return existsSync(path) ? new LessonBook(path).list() : [];
 }
 
-/** The repo's origin remote URL; undefined when there is none or git cannot say. */
+/**
+ * The repo's origin remote URL; undefined when there is none or git cannot say. The repo comes from the ledger on
+ * disk, so git only runs there when it really is a git repository.
+ */
 async function originUrl(repo: string): Promise<string | undefined> {
+  if (!isGitRepo(repo)) {
+    return undefined;
+  }
   try {
     const result = await execCommand('git', ['remote', 'get-url', 'origin'], repo, { timeoutMs: 10_000 });
     return result.exitCode === 0 ? result.stdout.trim() : undefined;

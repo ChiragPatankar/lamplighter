@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import type { LamplighterConfig } from '../src/config.ts';
 import type { Crew } from '../src/crew.ts';
 import { execCommand, type Exec } from '../src/exec.ts';
@@ -26,8 +26,11 @@ export function writeFiles(root: string, files: Record<string, string>): void {
   }
 }
 
+/** The PATH the helpers run programs with: fixed system directories, then the directory of the Node running the tests. */
+export const FIXED_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin', dirname(process.execPath)].join(delimiter);
+
 export function git(repo: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: FIXED_PATH } }).trim();
 }
 
 /** A git repo with the given files committed on main. */

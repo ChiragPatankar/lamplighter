@@ -149,12 +149,30 @@ test('accepts GIVE_UP with markdown, punctuation or any case', () => {
     ['give_up: needs a helper', 'needs a helper'],
     ['`GIVE_UP`', 'no reason given'],
     ['Give up: too tangled', 'too tangled'],
+    ['GIVEUP:x', 'x'],
+    ['GIVE_UP__**:   spaced\t  out reason  ', 'spaced\t  out reason'],
+    ['GIVE_UP: \u00a0', 'no reason given'],
+    ['GIVE_UP:', 'no reason given'],
+    [' *GIVE_UP: keeps inner *marks* and ends~?!', 'keeps inner *marks* and ends'],
   ];
   for (const [line, reason] of cases) {
     const result = parseTirionRun({ exitCode: 0, stdout: report(`Tried.\n${line}`), stderr: '' }, 1);
     assert.equal(result.outcome, 'gave_up', line);
     assert.equal(result.reason, reason, line);
   }
+});
+
+test('only a whole verdict line counts, once markdown, spaces and punctuation are stripped', () => {
+  const stopped = (finalText: string) => JSON.stringify({ outcome: { status: 'stopped' }, final_text: finalText });
+  for (const line of [' \t**DONE**?!;: ', '~~done~~', 'DONE\u00a0.']) {
+    assert.equal(parseTirionRun({ exitCode: 0, stdout: stopped(line), stderr: '' }, 1).outcome, 'done', line);
+  }
+  for (const line of ['DONE-', 'NOT DONE', 'GIVE_UP now', '~~GIVE_UP~~: struck out', 'GIVE UP: a\u2028b']) {
+    const outcome = parseTirionRun({ exitCode: 0, stdout: stopped(line), stderr: '' }, 1).outcome;
+    assert.ok(outcome !== 'done' && outcome !== 'gave_up', `${line}: ${outcome}`);
+  }
+  // A long run of spaces before a line separator is rejected in linear time.
+  assert.equal(parseTirionRun({ exitCode: 0, stdout: stopped(`GIVE_UP:${' '.repeat(100_000)}x\u2028y`), stderr: '' }, 1).outcome, 'error');
 });
 
 test('a completed run without a verdict line counts as done for the Inspector to judge', () => {

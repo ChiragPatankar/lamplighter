@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
+import { resolveInside } from './paths.ts';
+import { isWhitespace } from './text.ts';
 
 export interface SurveyOptions {
   /** Directories (relative to the repo, not recursive) whose .js files are migrated. */
@@ -31,20 +33,72 @@ export const RAMDA_SURVEY: SurveyOptions = {
   exclude: ['source/index.js'],
 };
 
-const RELATIVE_IMPORT = /\b(?:import|export)\s+(?:[\w$*{},\s]+?\s+from\s+)?['"](\.\.?\/[^'"]+)['"]/g;
+/** Where an import or re-export may begin: the keyword, followed by whitespace. */
+const IMPORT_KEYWORD = /\b(?:import|export)(?=\s)/g;
+/** The characters of an import clause such as `{ a, b as c }`, `* as ns` or `def, { x }`. */
+const CLAUSE_CHARS = /^[\w$*{},\s]*$/;
+/** A relative module specifier: `./` or `../` and at least one more character. */
+const RELATIVE_SPECIFIER = /^\.\.?\/[^'"]/;
 
+function indexOfQuote(source: string, from: number): number {
+  for (let index = from; index < source.length; index += 1) {
+    if (source[index] === "'" || source[index] === '"') {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/** Whether the text between the keyword and the quote is whitespace, or whitespace, a clause, and ` from `. */
+function isImportGap(gap: string): boolean {
+  const beforeFrom = gap.trimEnd();
+  if (beforeFrom === '') {
+    return true;
+  }
+  if (beforeFrom.length === gap.length || !beforeFrom.endsWith('from')) {
+    return false;
+  }
+  // Whitespace, a clause of at least one character, then whitespace before `from`.
+  const clause = beforeFrom.slice(0, -'from'.length);
+  return clause.length >= 3 && isWhitespace(clause[0]) && isWhitespace(clause.at(-1) ?? '') && CLAUSE_CHARS.test(clause);
+}
+
+/**
+ * The relative specifiers of a module's imports and re-exports, in source order: `import x from './x.js'`,
+ * `import './y.js'`, `export * from '../z.js'`. The specifier is the first quoted string after the keyword.
+ */
 export function parseRelativeImports(source: string): string[] {
-  return [...source.matchAll(RELATIVE_IMPORT)].map((match) => match[1]);
+  const specifiers: string[] = [];
+  const keyword = new RegExp(IMPORT_KEYWORD);
+  for (let match = keyword.exec(source); match !== null; match = keyword.exec(source)) {
+    const afterKeyword = match.index + match[0].length;
+    const open = indexOfQuote(source, afterKeyword);
+    const close = open === -1 ? -1 : indexOfQuote(source, open + 1);
+    if (close === -1) {
+      break;
+    }
+    const specifier = source.slice(open + 1, close);
+    if (isImportGap(source.slice(afterKeyword, open)) && RELATIVE_SPECIFIER.test(specifier)) {
+      specifiers.push(specifier);
+      keyword.lastIndex = close + 1;
+    }
+  }
+  return specifiers;
+}
+
+/** The absolute path of a repo-relative path, refused unless it stays inside the repo. */
+function inRepo(repoDir: string, path: string): string {
+  return resolveInside(repoDir, path, 'repo file');
 }
 
 function listJsFiles(repoDir: string, dir: string): string[] {
-  return readdirSync(join(repoDir, dir), { withFileTypes: true })
+  return readdirSync(inRepo(repoDir, dir), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
     .map((entry) => posix.join(dir, entry.name));
 }
 
 function resolveImports(repoDir: string, path: string): string[] {
-  const source = readFileSync(join(repoDir, path), 'utf8');
+  const source = readFileSync(inRepo(repoDir, path), 'utf8');
   const resolved = parseRelativeImports(source).map((specifier) => posix.join(posix.dirname(path), specifier));
   return [...new Set(resolved)];
 }
@@ -55,7 +109,7 @@ function findTestFile(repoDir: string, path: string, sourceRoot: string, testDir
     return undefined;
   }
   const testFile = posix.join(testDir, path.slice(prefix.length));
-  return existsSync(join(repoDir, testFile)) ? testFile : undefined;
+  return existsSync(inRepo(repoDir, testFile)) ? testFile : undefined;
 }
 
 function compareCodePoints(a: string, b: string): number {

@@ -38,6 +38,10 @@ test('parseRemoteName reads owner/name from https and ssh remotes', () => {
     assert.equal(parseRemoteName(url), 'ramda/ramda', url);
   }
   assert.equal(parseRemoteName('https://gitlab.com/group/sub/my-repo.js.git'), 'sub/my-repo.js');
+  for (const url of ['https://github.com/ramda/ramda///', 'https://github.com/ramda/ramda.git/', 'git@github.com:ramda/ramda//', 'https://github.com/ramda/ramda/.git']) {
+    assert.equal(parseRemoteName(url), 'ramda/ramda', url);
+  }
+  assert.equal(parseRemoteName('/'.repeat(100_000)), undefined);
   for (const url of ['', '   ', 'https://github.com/', 'git@github.com:ramda', '/srv/git/ramda.git', '../ramda']) {
     assert.equal(parseRemoteName(url), undefined, url);
   }
@@ -51,6 +55,9 @@ test('repoIdentity names the repo by its remote, else its folder, and never give
   assert.deepEqual(repoIdentity('/Users/someone/night shift/ramda/', undefined), { name: 'ramda', location: 'ramda' });
   assert.deepEqual(repoIdentity('/srv/ramda', 'not a remote', '/srv/ramda'), { name: 'ramda', location: 'ramda' });
   assert.deepEqual(repoIdentity('C:\\work\\ramda', undefined), { name: 'ramda', location: 'ramda' });
+  assert.deepEqual(repoIdentity('C:\\work\\ramda\\/\\', undefined), { name: 'ramda', location: 'ramda' });
+  assert.equal(repoIdentity('/srv/ramda///', undefined).name, 'ramda');
+  assert.equal(repoIdentity('/', undefined).name, 'the repo');
   assert.deepEqual(repoIdentity('../ramda', 'https://github.com/ramda/ramda'), { name: 'ramda/ramda', location: '../ramda' });
 });
 

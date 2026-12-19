@@ -10,6 +10,7 @@ import { combinedOutput, type Exec, excerpt } from './exec.ts';
 import { resetWorkingTree, toTsPath } from './git.ts';
 import { recallLessons } from './lessons.ts';
 import { markFile, saveLedger } from './state.ts';
+import { isWhitespace, trimEndWhere, trimStartWhere } from './text.ts';
 
 export interface TaskInput {
   path: string;
@@ -147,7 +148,8 @@ function lastLine(text: string): string {
 
 /** Strips markdown emphasis, backticks and trailing punctuation: "**DONE**", "`Done.`" become "DONE", "Done". */
 function normalizeVerdict(line: string): string {
-  return line.replace(/^[*_`~\s]+/, '').replace(/[*_`~.!?,;:\s]+$/, '');
+  const leading = trimStartWhere(line, (char) => '*_`~'.includes(char) || isWhitespace(char));
+  return trimEndWhere(leading, (char) => '*_`~.!?,;:'.includes(char) || isWhitespace(char));
 }
 
 type Verdict = Omit<LamplightResult, 'durationMs' | 'tokens'>;
@@ -161,7 +163,8 @@ function verdictOf(run: TirionRun, report: TirionReport | undefined): Verdict {
   if (run.exitCode === 0 && verdict.toUpperCase() === 'DONE') {
     return { outcome: 'done' };
   }
-  const giveUp = /^GIVE[_ ]?UP[*_`]*(?::\s*(.*))?$/i.exec(verdict);
+  // The reason starts at its first non-space character, so the spaces before it are matched only one way.
+  const giveUp = /^GIVE[_ ]?UP[*_`]*(?::\s*(\S.*)?)?$/i.exec(verdict);
   if (giveUp) {
     return { outcome: 'gave_up', reason: giveUp[1]?.trim() || 'no reason given' };
   }

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { config as loadEnv } from 'dotenv';
 import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
@@ -9,6 +9,7 @@ import { agentLessonWriter, type CrewLessons, DEFAULT_LESSON_MODEL, LessonBook, 
 import { createNightLog, type NightLog } from './log.ts';
 import { writeMorningLedger } from './morning.ts';
 import { runNight } from './night.ts';
+import { resolveInside } from './paths.ts';
 import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
 
 const USAGE = `Usage:
@@ -32,8 +33,22 @@ const OPTIONS = {
 
 type Values = ReturnType<typeof parse>['values'];
 
+/**
+ * Parses the command line. Every option that names a file or directory is resolved to an absolute path inside the
+ * working directory, and refused (an error) when it would point anywhere else.
+ */
 function parse() {
-  return parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true, allowNegative: true });
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true, allowNegative: true });
+  const base = process.cwd();
+  return {
+    values: {
+      ...values,
+      config: resolveInside(base, values.config, '--config'),
+      'state-dir': resolveInside(base, values['state-dir'], '--state-dir'),
+      'runs-dir': resolveInside(base, values['runs-dir'], '--runs-dir'),
+    },
+    positionals,
+  };
 }
 
 function parseNumber(name: string, value: string | undefined): number | undefined {
@@ -141,7 +156,8 @@ async function ledger(stateDir: string, runsDir: string): Promise<void> {
     return;
   }
   const { counts } = written.model;
-  console.log(`Wrote ${written.html} and ${written.md}: ${counts.lit} of ${written.model.total} lit, ${counts.held} held`);
+  const [html, md] = [written.html, written.md].map((path) => relative(process.cwd(), path));
+  console.log(`Wrote ${html} and ${md}: ${counts.lit} of ${written.model.total} lit, ${counts.held} held`);
 }
 
 async function main(): Promise<void> {
