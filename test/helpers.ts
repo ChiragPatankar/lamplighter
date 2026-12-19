@@ -26,8 +26,8 @@ export function writeFiles(root: string, files: Record<string, string>): void {
   }
 }
 
-/** The PATH the helpers run programs with: fixed system directories, then the directory of the Node running the tests. */
-export const FIXED_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin', dirname(process.execPath)].join(delimiter);
+/** The PATH git() runs git with: fixed, unwriteable system directories only (git lives in /usr/bin). */
+export const FIXED_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter);
 
 export function git(repo: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: FIXED_PATH } }).trim();
