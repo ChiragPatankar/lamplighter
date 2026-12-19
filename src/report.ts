@@ -1,4 +1,5 @@
 import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
+import { STATUS_LABELS } from './city-data.ts';
 import { toTsPath } from './git.ts';
 import type { LearnedLesson } from './lessons.ts';
 import {
@@ -41,6 +42,8 @@ export interface RepoIdentity {
   name: string;
   /** Where the repo is, relative to Lamplighter, e.g. "../ramda"; the name when no relative path exists. */
   location: string;
+  /** "owner/name" when the origin remote is on GitHub, so the page can link to commits. */
+  github?: string;
 }
 
 export interface ReportFile {
@@ -54,6 +57,8 @@ export interface ReportFile {
   startedAt?: number;
   finishedAt?: number;
   durationMs?: number;
+  /** The migration commit, once there is one. */
+  commit?: string;
   /** What SonarQube said about the lit file; undefined when the Watch never checked it. */
   sonar?: ReportSonar;
 }
@@ -153,6 +158,8 @@ export interface ReportModel {
   repoName: string;
   /** Where the repo is, relative, e.g. "../ramda"; never absolute. */
   repoLocation: string;
+  /** "owner/name" on GitHub, when the origin remote is there. */
+  repoGithub?: string;
   generatedAt: string;
   night: { start: string; end: string; durationMs: number };
   total: number;
@@ -281,6 +288,7 @@ function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<stri
     startedAt: msSince(start, file.startedAt),
     finishedAt: msSince(start, file.finishedAt),
     durationMs: file.durationMs,
+    commit: file.commit,
     ...(file.sonar ? { sonar: reportSonar(file.sonar) } : {}),
   };
 }
@@ -377,7 +385,7 @@ function num(event: NightEvent, key: string): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function plural(count: number, one: string, many = `${one}s`): string {
+export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
@@ -442,20 +450,22 @@ export function tirionUsage(events: readonly NightEvent[]): TirionUsage {
   };
 }
 
-/** "owner/name" from a git remote URL (https, ssh or scp-style, with or without .git); undefined when none fits. */
-export function parseRemoteName(url: string): string | undefined {
+/** A git remote's host and "owner/name"; undefined when the URL has neither. */
+export function parseRemote(url: string): { host: string; name: string } | undefined {
   const trimmed = trimEndWhere(url.trim(), (char) => char === '/').replace(/\.git$/, '');
   if (trimmed === '') {
     return undefined;
   }
   // scp-style "git@host:owner/name" has no scheme; everything else is a URL with a path.
-  const scp = /^(?:[^@/\s]+@)?[^:/\s]+:(?!\/\/)(.+)$/.exec(trimmed);
+  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/.exec(trimmed);
+  let host: string;
   let path: string;
   if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
-    path = scp[1];
+    host = scp[1];
+    path = scp[2];
   } else {
     try {
-      path = new URL(trimmed).pathname;
+      ({ hostname: host, pathname: path } = new URL(trimmed));
     } catch {
       return undefined;
     }
@@ -465,7 +475,12 @@ export function parseRemoteName(url: string): string | undefined {
     return undefined;
   }
   const name = parts.slice(-2).join('/');
-  return /^[\w.-]+\/[\w.-]+$/.test(name) ? name : undefined;
+  return /^[\w.-]+\/[\w.-]+$/.test(name) ? { host: host.toLowerCase(), name } : undefined;
+}
+
+/** "owner/name" from a git remote URL (https, ssh or scp-style, with or without .git); undefined when none fits. */
+export function parseRemoteName(url: string): string | undefined {
+  return parseRemote(url)?.name;
 }
 
 function folderName(path: string): string {
@@ -478,14 +493,16 @@ function folderName(path: string): string {
  * relative to `cwd`. An absolute path is never returned, as the page is meant to be shared.
  */
 export function repoIdentity(targetRepo: string, remoteUrl: string | undefined, cwd?: string): RepoIdentity {
-  const name = (remoteUrl && parseRemoteName(remoteUrl)) || folderName(targetRepo);
+  const remote = remoteUrl ? parseRemote(remoteUrl) : undefined;
+  const name = remote?.name ?? folderName(targetRepo);
+  const github = remote?.host === 'github.com' ? { github: remote.name } : {};
   const absolute = isAbsolute(targetRepo) || win32.isAbsolute(targetRepo);
   if (!absolute) {
-    return { name, location: targetRepo };
+    return { name, location: targetRepo, ...github };
   }
   const fromCwd = cwd === undefined ? '' : relative(cwd, targetRepo);
   const usable = fromCwd !== '' && !isAbsolute(fromCwd) && !win32.isAbsolute(fromCwd);
-  return { name, location: usable ? fromCwd : name };
+  return { name, location: usable ? fromCwd : name, ...github };
 }
 
 /** The night runs from the ledger's start, or an earlier event, to the latest event or finished file. */
@@ -509,6 +526,7 @@ export function buildReport({ ledger, events, lessons, lines, now, repo }: Repor
     runId: ledger.run.id,
     repoName: identity.name,
     repoLocation: identity.location,
+    ...(identity.github ? { repoGithub: identity.github } : {}),
     generatedAt: now.toISOString(),
     night: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), durationMs: end - start },
     total: ledger.files.length,
@@ -645,10 +663,14 @@ export function sabotageText(verdict: LedgerFile['sabotage']): string {
   return verdict ? `Saboteur: ${verdict}` : 'Saboteur: not attacked';
 }
 
-export const STATUS_WORDS: Record<FileStatus, string> = {
-  pending: 'not reached',
-  in_progress: 'in progress',
-  lit: 'lit',
-  held: 'held for a human',
-  deferred: 'deferred',
-};
+export const STATUS_WORDS: Readonly<Record<FileStatus, string>> = STATUS_LABELS;
+
+/** A file's status in plain words; a file waiting for another attempt says so. */
+export function fileStatusText(file: Pick<ReportFile, 'status' | 'attempts'>): string {
+  return file.status === 'pending' && file.attempts > 0 ? 'waiting for a retry' : STATUS_WORDS[file.status];
+}
+
+/** How long a file took, e.g. "3 min 5s", or "no time recorded". */
+export function fileDurationText(file: Pick<ReportFile, 'durationMs'>): string {
+  return file.durationMs === undefined ? 'no time recorded' : formatSeconds(file.durationMs);
+}

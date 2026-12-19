@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { buildReport, type ReportFile, repoIdentity } from '../src/report.ts';
 import { CITY_HEIGHT, CITY_WIDTH, escapeHtml, layoutCity, renderCurve, renderHtml } from '../src/render-html.ts';
 import { escapeMarkdown, progressBar, renderMarkdown } from '../src/render-md.ts';
+import type { CityData } from '../src/city-data.ts';
 import type { FileStatus } from '../src/state.ts';
-import { at, SAMPLE_LESSONS, sampleInputs, sampleLedger } from './report-fixtures.ts';
+import { at, externalUrls, SAMPLE_LESSONS, sampleInputs, sampleLedger } from './report-fixtures.ts';
 
 const EVIL_PATH = 'source/<img src=x onerror=alert(1)>.js';
 const EVIL_LESSON = '<script>alert("lesson")</script> & keep "quotes"';
@@ -39,8 +40,8 @@ test('the page is one self-contained document that loads nothing from elsewhere'
     assert.equal(count(html, tag), 1, tag);
   }
   assert.doesNotMatch(html, /\b(?:src|href)\s*=\s*["']/i);
-  assert.doesNotMatch(html, /<link\b|@import|url\((?!#)/i);
-  assert.equal(html.includes('http'), false);
+  assert.doesNotMatch(html, /<link\b|@import|\burl\((?!#)/i);
+  assert.deepEqual(externalUrls(html), []);
 });
 
 test('the city has one building per file, coloured by status', () => {
@@ -177,9 +178,9 @@ test("every file's data, SonarQube status included, is embedded for the page, wi
   const model = sonarModel();
   const html = renderHtml(model);
 
-  const match = /<script type="application\/json" id="ledger-files">([^<]*)<\/script>/.exec(html);
+  const match = /<script type="application\/json" id="city-data">([^<]*)<\/script>/.exec(html);
   assert.ok(match);
-  const files = JSON.parse(match[1]) as Array<{ path: string; status: string; sonar: { status: string; issues: unknown[] } | null }>;
+  const { files } = JSON.parse(match[1]) as CityData;
   assert.equal(files.length, model.total);
   assert.deepEqual(files.map((file) => file.path), model.files.map((file) => file.path));
   assert.deepEqual(files.at(-1)?.sonar?.status, 'issues');
@@ -199,8 +200,6 @@ test('during the replay lit windows switch straight to full amber, and only work
   assert.match(html, /\.wins\{fill:#1c2442\}/);
   assert.equal(count(html, 'animation:flicker'), 1);
   assert.match(html, /\.st-in_progress \.wins\{[^}]*animation:flicker/);
-  // The script rewrites a building's class only when its status changes.
-  assert.match(html, /if \(shown\.get\(building\) !== status\) \{\s*shown\.set\(building, status\);\s*building\.setAttribute\('class'/);
 });
 
 test('a night with nothing held says so', () => {

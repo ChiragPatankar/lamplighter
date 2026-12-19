@@ -4,19 +4,22 @@ import {
   formatClock,
   formatDuration,
   formatNumber,
+  fileDurationText,
+  fileStatusText,
   formatOffset,
-  formatSeconds,
   headline,
+  plural,
   type ReportCurvePoint,
   type ReportFile,
   type ReportModel,
   sabotageText,
   sonarNoteText,
   sonarSentence,
-  STATUS_WORDS,
   statTiles,
   subline,
 } from './report.ts';
+import { seeded } from './random.ts';
+import { cityData, clientBundle, scriptJson } from './render-city3d.ts';
 
 export interface HtmlOptions {
   /** Times are shown at this UTC offset, in minutes. */
@@ -158,15 +161,6 @@ export function layoutCity(districts: readonly District[]): CityLayout {
   return layout;
 }
 
-/** A small deterministic generator, so the same night always draws the same sky. */
-function seeded(seed: number): () => number {
-  let state = seed % 2_147_483_647 || 1;
-  return () => {
-    state = (state * 48_271) % 2_147_483_647;
-    return state / 2_147_483_647;
-  };
-}
-
 function stars(): string {
   const random = seeded(20_261_218);
   const parts: string[] = [];
@@ -216,9 +210,9 @@ function lampPost({ x, base, width }: PlacedBuilding): string {
 }
 
 function tooltip(file: ReportFile): string {
-  const status = file.status === 'pending' && file.attempts > 0 ? 'waiting for a retry' : STATUS_WORDS[file.status];
-  const attempts = `${file.attempts} ${file.attempts === 1 ? 'attempt' : 'attempts'}`;
-  const duration = file.durationMs === undefined ? 'no time recorded' : formatSeconds(file.durationMs);
+  const status = fileStatusText(file);
+  const attempts = plural(file.attempts, 'attempt');
+  const duration = fileDurationText(file);
   const sonar = file.sonar ? [`SonarQube: ${file.sonar.status}`] : [];
   return [file.path, status, attempts, sabotageText(file.sabotage), ...sonar, duration, `${formatNumber(file.lines)} lines`].join(' · ');
 }
@@ -444,29 +438,42 @@ function sonarBlock(model: ReportModel, utcOffsetMinutes: number): string {
   return `${gate}<p class="muted">${esc(sonarSentence(sonar))}</p>${fixed}`;
 }
 
-/** JSON that is safe inside a script element: no markup characters, so no file path can close the element. */
-export function scriptJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replaceAll('<', String.raw`\u003c`)
-    .replaceAll('>', String.raw`\u003e`)
-    .replaceAll('&', String.raw`\u0026`)
-    .replaceAll('\u2028', String.raw`\u2028`)
-    .replaceAll('\u2029', String.raw`\u2029`);
+// --- The 3D city's stage: everything over the canvas the page's script draws ---
+
+const LEGEND: readonly (readonly [string, string])[] = [
+  ['lit', 'lit'],
+  ['held', 'held for a human'],
+  ['in_progress', 'in progress'],
+  ['deferred', 'deferred'],
+  ['pending', 'not reached'],
+  ['lamp', 'survived the Saboteur'],
+  ['sonar', 'SonarQube finding'],
+];
+
+/** The headline, legend and buttons over the 3D city; hidden until the script has a WebGL city to show. */
+function stage(model: ReportModel): string {
+  const legend = LEGEND.map(([key, label]) => `<li><i class="sw sw-${key}"></i>${esc(label)}</li>`).join('');
+  return [
+    '<div id="stage" class="stage" hidden>',
+    '<div class="stage-intro glass">',
+    `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
+    `<p class="stage-headline">${esc(headline(model))}</p>`,
+    `<ul class="legend3d" aria-label="What the windows show">${legend}</ul>`,
+    '<p class="stage-hint">Drag to look around, click a building, click a window</p>',
+    '</div>',
+    '<div class="stage-actions">',
+    '<button type="button" id="back" class="pill-button" hidden>Back to city</button>',
+    '<button type="button" id="open-dashboard" class="pill-button primary" aria-controls="dashboard" aria-expanded="false">Dashboard</button>',
+    '</div>',
+    '<div id="hover-label" class="hover-label" hidden></div>',
+    '<aside id="info-card" class="info-card glass" aria-live="polite" hidden></aside>',
+    '</div>',
+  ].join('');
 }
 
-/** Every file's data, indexed by a building's data-file, for a page that shows a file when its window is clicked. */
-function fileData(model: ReportModel): string {
-  const files = model.files.map(({ path, status, attempts, lines, sabotage, lessonsUsed, durationMs, sonar }) => ({
-    path,
-    status,
-    attempts,
-    lines,
-    sabotage: sabotage ?? null,
-    lessonsUsed,
-    durationMs: durationMs ?? null,
-    sonar: sonar ?? null,
-  }));
-  return `<script type="application/json" id="ledger-files">${scriptJson(files)}</script>`;
+/** Every file's data for the page's script, in the ledger's order, as a 2D building's data-file counts them. */
+function cityDataScript(model: ReportModel, utcOffsetMinutes: number): string {
+  return `<script type="application/json" id="city-data">${scriptJson(cityData(model, utcOffsetMinutes))}</script>`;
 }
 
 function lessonsList(model: ReportModel): string {
@@ -591,78 +598,59 @@ footer p{margin:4px 0}
 @media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}}
 `;
 
-/**
- * Replays the night: windows light up in the order and at the (compressed) times the files were finished.
- * A building's class changes only when its status does, and windows switch without a transition, so a lit
- * window is the same full amber mid-replay as at the end; only buildings in progress flicker.
- */
-const SCRIPT = `
-(() => {
-  const city = document.getElementById('city');
-  const controls = document.querySelector('.replay');
-  const button = document.getElementById('play');
-  const scrub = document.getElementById('scrub');
-  const clock = document.getElementById('clock');
-  const tally = document.getElementById('tally');
-  if (!city || !controls || !button || !scrub || !clock || !tally) return;
-  const buildings = Array.from(city.querySelectorAll('.bldg'));
-  const start = Number(city.dataset.start);
-  const span = Math.max(1, Number(city.dataset.span));
-  const offset = Number(city.dataset.offset) * 60000;
-  const replayMs = 20000;
-  let frame = 0;
-  let playedFrom = 0;
-  const pad = (value) => String(value).padStart(2, '0');
-  const clockAt = (t) => {
-    const at = new Date(start + t + offset);
-    return pad(at.getUTCHours()) + ':' + pad(at.getUTCMinutes());
-  };
-  const statusAt = (building, t) => {
-    const done = building.dataset.done === undefined ? Infinity : Number(building.dataset.done);
-    const begin = building.dataset.begin === undefined ? Infinity : Number(building.dataset.begin);
-    if (t >= done) return building.dataset.status;
-    if (t >= begin && building.dataset.status !== 'pending') return 'in_progress';
-    return 'pending';
-  };
-  const shown = new Map(buildings.map((building) => [building, building.dataset.status]));
-  const show = (t, final) => {
-    let lit = 0;
-    for (const building of buildings) {
-      const status = final ? building.dataset.status : statusAt(building, t);
-      if (shown.get(building) !== status) {
-        shown.set(building, status);
-        building.setAttribute('class', 'bldg st-' + status);
-      }
-      if (status === 'lit') lit += 1;
-    }
-    clock.textContent = clockAt(final ? span : t);
-    tally.textContent = lit.toLocaleString('en-US');
-  };
-  const stop = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    controls.classList.remove('playing');
-  };
-  const tick = (now) => {
-    const share = Math.min(1, (now - playedFrom) / replayMs);
-    scrub.value = String(Math.round(share * 1000));
-    show(share * span, share >= 1);
-    if (share < 1) frame = requestAnimationFrame(tick);
-    else stop();
-  };
-  button.addEventListener('click', () => {
-    if (frame) return stop();
-    const share = Number(scrub.value) >= 1000 ? 0 : Number(scrub.value) / 1000;
-    playedFrom = performance.now() - share * replayMs;
-    controls.classList.add('playing');
-    frame = requestAnimationFrame(tick);
-  });
-  scrub.addEventListener('input', () => {
-    stop();
-    const share = Number(scrub.value) / 1000;
-    show(share * span, share >= 1);
-  });
-})();
+/** The 3D city's stage, and the dashboard sliding over it; `.mode-3d` is set by the script once WebGL works. */
+const STAGE_STYLE = `
+[hidden]{display:none!important}
+.mode-3d body{overflow:hidden}
+.mode-3d .hero{display:none}
+.stage{position:relative;height:100vh;height:100dvh;min-height:420px;overflow:hidden;background:#070b1a;-webkit-user-select:none;user-select:none}
+.stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;outline:none}
+.stage.pointing canvas{cursor:pointer}
+.glass{background:rgba(9,13,31,.66);border:1px solid rgba(160,175,230,.14);border-radius:16px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.stage-intro{position:absolute;top:18px;left:18px;max-width:min(430px,calc(100% - 190px));padding:16px 20px 14px;pointer-events:none}
+.stage-intro .eyebrow{margin:0 0 6px;font-size:11px}
+.stage-headline{margin:0;font-size:clamp(19px,2.1vw,26px);line-height:1.22;font-weight:650;letter-spacing:-.01em}
+.legend3d{display:flex;flex-wrap:wrap;gap:4px 14px;margin:12px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.legend3d li{display:flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:9px;height:12px;border-radius:2px}
+.sw-lit{background:#ffb547;box-shadow:0 0 8px #ffb547}
+.sw-held{background:#ff5a4e;box-shadow:0 0 8px #ff5a4e}
+.sw-in_progress{background:#7fb2ff;box-shadow:0 0 6px #7fb2ff}
+.sw-deferred{background:#5d4b91}
+.sw-pending{background:#1c2442;box-shadow:inset 0 0 0 1px #3a4677}
+.sw-lamp{width:7px;height:7px;border-radius:50%;background:#ffd27a;box-shadow:0 0 6px #ffd27a}
+.sw-sonar{width:7px;height:7px;background:#ff3b30}
+.stage-hint{margin:10px 0 0;font-size:12.5px;color:#8f99bf}
+.stage-actions{position:absolute;top:18px;right:18px;display:flex;gap:10px}
+.pill-button{font:inherit;font-size:14px;font-weight:600;color:var(--text);background:rgba(9,13,31,.72);border:1px solid #3a4677;border-radius:999px;padding:9px 18px;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.pill-button:hover,.pill-button:focus-visible{border-color:var(--amber);outline:none}
+.pill-button.primary{background:var(--amber);border-color:var(--amber);color:#1d1406;box-shadow:0 0 24px rgba(255,181,71,.28)}
+.pill-button.primary:hover,.pill-button.primary:focus-visible{background:#ffc66e}
+.hover-label{position:absolute;left:0;top:0;padding:5px 10px;border-radius:8px;background:rgba(9,13,31,.88);border:1px solid rgba(255,181,71,.35);font-size:13px;white-space:nowrap;pointer-events:none;will-change:transform}
+.hover-label small{margin-left:6px;color:var(--muted)}
+.info-card{position:absolute;top:76px;right:18px;width:min(360px,calc(100% - 36px));max-height:calc(100% - 190px);overflow:auto;padding:18px 20px 20px;animation:card-in .25s ease-out}
+.info-card h2{margin:0 34px 2px 0;font-size:20px;line-height:1.3;word-break:break-all}
+.card-path{margin:0 0 10px;color:var(--muted);font-size:13px;word-break:break-all}
+.card-close{position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:50%;border:1px solid #3a4677;background:transparent;color:var(--text);font:18px/1 system-ui,sans-serif;cursor:pointer}
+.card-close:hover,.card-close:focus-visible{border-color:var(--amber);outline:none}
+.status-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:650;letter-spacing:.03em;background:#1c2442;color:#cfd5ea}
+.status-pill.st-lit{background:rgba(255,181,71,.16);color:#ffc56e}
+.status-pill.st-held{background:rgba(255,90,78,.16);color:#ff8b80}
+.status-pill.st-in_progress{background:rgba(127,178,255,.16);color:#a9c9ff}
+.status-pill.st-deferred{background:rgba(124,103,190,.2);color:#b9a8f0}
+.info-card dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0 0;font-size:14px}
+.info-card dt{color:var(--muted)}
+.info-card dd{margin:0;overflow-wrap:anywhere}
+.info-card ul{margin:4px 0 0;padding-left:18px;color:#cfd5ea;font-size:13px}
+.card-link{display:inline-block;margin-top:14px;color:var(--amber);font-size:14px;text-underline-offset:3px}
+@keyframes card-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.stage .replay{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(760px,calc(100% - 36px));max-width:none;margin:0;padding:10px 12px 10px 14px;background:rgba(9,13,31,.7);border:1px solid rgba(160,175,230,.14);border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.stage .clock{font-size:18px}
+.dash-close{position:sticky;top:16px;float:right;z-index:2;margin:16px 18px 0 0}
+.mode-3d .dashboard{position:fixed;inset:0;z-index:20;overflow-y:auto;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .5s cubic-bezier(.22,.8,.24,1),visibility 0s linear .5s}
+.mode-3d .dashboard.open{transform:none;visibility:visible;transition:transform .5s cubic-bezier(.22,.8,.24,1)}
+@media (max-width:640px){.stage-intro{top:70px;max-width:calc(100% - 36px);padding:12px 14px}.legend3d{display:none}.stage .replay{border-radius:22px}.info-card{top:auto;right:12px;bottom:128px;left:12px;width:auto;max-height:42%}}
+@media (prefers-reduced-motion:reduce){.mode-3d .dashboard,.mode-3d .dashboard.open{transition:none}.info-card{animation:none}}
 `;
 
 /** The Morning Ledger as one self-contained HTML page: no fonts, images, scripts or styles from elsewhere. */
@@ -677,13 +665,16 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${esc(`The Morning Ledger · ${model.counts.lit} of ${model.total} lit`)}</title>`,
-    `<style>${STYLE}</style>`,
+    `<style>${STYLE}${STAGE_STYLE}</style>`,
     '</head>',
     '<body>',
+    stage(model),
     '<header class="hero">',
     renderCity(model, offset),
     replayControls(model, offset),
     '</header>',
+    '<div id="dashboard" class="dashboard">',
+    '<button type="button" id="close-dashboard" class="pill-button dash-close" hidden>Close</button>',
     '<main>',
     `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
     `<h1>${esc(headline(model))}</h1>`,
@@ -699,8 +690,9 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     '<p>Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon.</p>',
     `<p>Written at ${esc(written)} from run ${esc(model.runId)} · a night of ${esc(formatDuration(model.night.durationMs))}.</p>`,
     '</footer>',
-    fileData(model),
-    `<script>${SCRIPT}</script>`,
+    '</div>',
+    cityDataScript(model, offset),
+    `<script>${clientBundle()}</script>`,
     '</body>',
     '</html>',
     '',

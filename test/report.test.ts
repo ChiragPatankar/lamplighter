@@ -51,6 +51,7 @@ test('repoIdentity names the repo by its remote, else its folder, and never give
   assert.deepEqual(repoIdentity('/Users/someone/night shift/ramda', 'git@github.com:ramda/ramda.git', '/Users/someone/night shift/lamplighter'), {
     name: 'ramda/ramda',
     location: '../ramda',
+    github: 'ramda/ramda',
   });
   assert.deepEqual(repoIdentity('/Users/someone/night shift/ramda/', undefined), { name: 'ramda', location: 'ramda' });
   assert.deepEqual(repoIdentity('/srv/ramda', 'not a remote', '/srv/ramda'), { name: 'ramda', location: 'ramda' });
@@ -58,7 +59,9 @@ test('repoIdentity names the repo by its remote, else its folder, and never give
   assert.deepEqual(repoIdentity('C:\\work\\ramda\\/\\', undefined), { name: 'ramda', location: 'ramda' });
   assert.equal(repoIdentity('/srv/ramda///', undefined).name, 'ramda');
   assert.equal(repoIdentity('/', undefined).name, 'the repo');
-  assert.deepEqual(repoIdentity('../ramda', 'https://github.com/ramda/ramda'), { name: 'ramda/ramda', location: '../ramda' });
+  assert.deepEqual(repoIdentity('../ramda', 'https://github.com/ramda/ramda'), { name: 'ramda/ramda', location: '../ramda', github: 'ramda/ramda' });
+  // Only a GitHub remote gives commit links; another host keeps just the name.
+  assert.deepEqual(repoIdentity('../ramda', 'git@gitlab.com:ramda/ramda.git'), { name: 'ramda/ramda', location: '../ramda' });
 });
 
 test('the report counts the night from the ledger, events and lessons', () => {

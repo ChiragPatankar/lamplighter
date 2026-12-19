@@ -56,6 +56,14 @@ export const SAMPLE_LESSONS: LearnedLesson[] = [
   { id: 'mem_2', text: 'Type index arguments as number.', tags: ['index', 'number'], learnedFrom: 'source/adjust.js', failedCheck: 'test', learnedAt: at('03:30:00') },
 ];
 
+/**
+ * Every http(s) URL in a page, apart from the XML namespace names three.js hands to createElementNS: those name a
+ * namespace and are never fetched.
+ */
+export function externalUrls(html: string): string[] {
+  return (html.match(/https?:\/\/[^\s"'<>`)\\]+/g) ?? []).filter((url) => !url.startsWith('http://www.w3.org/'));
+}
+
 /** The sample night as report inputs, with events.jsonl ending in a line torn by a crash. */
 export function sampleInputs(overrides: Partial<ReportInputs> = {}): ReportInputs {
   const eventsText = `${SAMPLE_EVENTS.map((event) => JSON.stringify(event)).join('\n')}\n{"at": "2026-12-19T02:16`;
