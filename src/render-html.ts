@@ -592,8 +592,8 @@ h3{margin:28px 0 12px;font-size:17px;font-weight:620}
 .incident-restart span,.incident-interrupted span{color:#ffd0a8}
 footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
 footer p{margin:4px 0}
-@media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile:last-child:nth-child(odd){grid-column:span 2}}
+@media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.tile:first-child{grid-column:span 2}}
+@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px}.replay input{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
 @media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}}
 `;

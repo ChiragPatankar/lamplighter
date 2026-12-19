@@ -110,16 +110,15 @@ test('neither page names the repo by its absolute path, only by its name and a r
   assert.ok(renderMarkdown(withoutRemote).includes('unchanged in `ramda`'));
 });
 
-test('the seven stat tiles sit in a grid of 7, 4 or 2 columns, the odd last tile spanning both on a phone', () => {
+test('the seven stat tiles fill every row: 7 in one, 2+1+1 / 1+1+1+1 with Lit as a wide hero, or Lit alone then pairs', () => {
   const html = renderHtml(buildReport(sampleInputs()));
 
   assert.equal(count(html, '<div class="tile">'), 7);
+  assert.ok(html.indexOf('<div class="label">Lit</div>') < html.indexOf('<div class="tile">', html.indexOf('<div class="tile">') + 1), 'Lit is the first tile');
   assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/);
-  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/);
-  assert.match(
-    html,
-    /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\.tile:last-child:nth-child\(odd\)\{grid-column:span 2\}\}/,
-  );
+  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\.tile:first-child\{grid-column:span 2\}\}/);
+  assert.match(html, /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  assert.equal(html.includes('grid-column:span 2', html.indexOf('@media (max-width:560px)')), false, 'no other tile spans on a phone');
   assert.equal(html.includes('auto-fit'), false);
 });
 

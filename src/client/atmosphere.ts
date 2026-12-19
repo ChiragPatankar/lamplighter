@@ -3,6 +3,7 @@ import {
   BackSide,
   BoxGeometry,
   BufferGeometry,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -10,6 +11,7 @@ import {
   FogExp2,
   HemisphereLight,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -17,6 +19,7 @@ import {
   PlaneGeometry,
   Points,
   PointsMaterial,
+  Quaternion,
   type Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -24,15 +27,18 @@ import {
   SpriteMaterial,
   Vector3,
 } from 'three';
-import type { CityPlan, CityStreet } from '../city-layout.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { CityPlan, CityStreet, Vec3 } from '../city-layout.ts';
 import { seeded } from '../random.ts';
+import { GROUND_RADIUS, layoutSkyline, PLAZA_FEATHER, plazaFade, SKY_RADIUS, type Skyline } from '../scenery.ts';
 import { districtTexture, glowTexture, moonTexture } from './textures.ts';
 
 /** Where the moon hangs: low, behind the city and a little to the left, as seen from the opening view. */
 export const MOON_DIRECTION = new Vector3(-0.34, 0.2, -0.92).normalize();
-const SKY_RADIUS = 2400;
-const HORIZON = 0x1d2450;
-const FOG = 0x161d42;
+/** The sky at the horizon and the fog are one colour, so the ground fades into the sky without a seam. */
+const HORIZON = 0x1b2249;
+const GROUND = 0x080c1d;
+const PLAZA = 0x0e1430;
 const LAMP_SPACING = 8.5;
 
 const dummy = new Object3D();
@@ -110,6 +116,15 @@ void main() {
   gl_FragColor = vec4(vec3(0.87, 0.9, 1.0) * glow * vAlpha, 1.0);
 }`;
 
+/** A geometry made of float attributes, each given as its values and how many values make one item. */
+function geometryOf(attributes: Record<string, [values: number[], itemSize: number]>): BufferGeometry {
+  const geometry = new BufferGeometry();
+  for (const [name, [values, itemSize]] of Object.entries(attributes)) {
+    geometry.setAttribute(name, new Float32BufferAttribute(values, itemSize));
+  }
+  return geometry;
+}
+
 /** Twinkling stars on the upper half of the sky. */
 function stars(pixelRatio: number): { points: Points; material: ShaderMaterial } {
   const random = seeded(20_261_218);
@@ -125,10 +140,7 @@ function stars(pixelRatio: number): { points: Points; material: ShaderMaterial }
     sizes.push(random() < 0.08 ? 2.6 + random() * 1.4 : 1 + random() * 1.4);
     phases.push(random());
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('size', new Float32BufferAttribute(sizes, 1));
-  geometry.setAttribute('phase', new Float32BufferAttribute(phases, 1));
+  const geometry = geometryOf({ position: [positions, 3], size: [sizes, 1], phase: [phases, 1] });
   const material = new ShaderMaterial({
     vertexShader: STAR_VERTEX,
     fragmentShader: STAR_FRAGMENT,
@@ -150,15 +162,37 @@ function moon(): Sprite {
   return sprite;
 }
 
-/** The ground, a slightly lighter plaza under the city, streets with dashed centre lines, and district names. */
-function ground(scene: Scene, plan: CityPlan): void {
-  const floor = new Mesh(new PlaneGeometry(SKY_RADIUS * 2, SKY_RADIUS * 2).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x080c1d }));
-  scene.add(floor);
+/**
+ * A slightly lighter plaza under the city whose paving fades into the ground with rounded corners: its rim is the
+ * ground's own colour, so no edge shows.
+ */
+function plaza(plan: CityPlan): Mesh {
   const { minX, maxX, minZ, maxZ } = plan.bounds;
-  const plaza = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x0e1430 }));
-  plaza.position.set((minX + maxX) / 2, 0.03, (minZ + maxZ) / 2 + 4);
-  plaza.scale.set(maxX - minX + 16, 1, maxZ - minZ + 24);
-  scene.add(plaza);
+  const halfWidth = (maxX - minX) / 2 + 8;
+  const halfDepth = (maxZ - minZ) / 2 + 12;
+  const geometry = new PlaneGeometry(2 * (halfWidth + PLAZA_FEATHER), 2 * (halfDepth + PLAZA_FEATHER), 32, 48).rotateX(-Math.PI / 2);
+  const position = geometry.getAttribute('position');
+  const paving = new Color(PLAZA);
+  const ground = new Color(GROUND);
+  const colour = new Color();
+  const colours: number[] = [];
+  for (let index = 0; index < position.count; index += 1) {
+    colour.lerpColors(paving, ground, plazaFade(position.getX(index), position.getZ(index), halfWidth, halfDepth));
+    colours.push(colour.r, colour.g, colour.b);
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colours, 3));
+  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
+  mesh.position.set((minX + maxX) / 2, 0.03, (minZ + maxZ) / 2 + 4);
+  return mesh;
+}
+
+/**
+ * An endless ground (a disc far beyond any camera, its rim lost in the fog, which is the sky's horizon colour), the
+ * plaza, streets with dashed centre lines, and district names.
+ */
+function ground(scene: Scene, plan: CityPlan): void {
+  const floor = new Mesh(new CircleGeometry(GROUND_RADIUS, 96).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: GROUND }));
+  scene.add(floor, plaza(plan));
 
   const roads = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x171f40 }), plan.streets.length);
   const dashesPerStreet = plan.streets.map((street) => Math.max(0, Math.floor((street.x2 - street.x1) / 4)));
@@ -224,39 +258,124 @@ function streetLamps(scene: Scene, plan: CityPlan): void {
     setInstance(pools, index, new Vector3(spot.x, 0.12, spot.z), new Vector3(9, 1, 9));
     halo.push(spot.x, 3.25, spot.z);
   });
-  const haloGeometry = new BufferGeometry();
-  haloGeometry.setAttribute('position', new Float32BufferAttribute(halo, 3));
   const halos = new Points(
-    haloGeometry,
+    geometryOf({ position: [halo, 3] }),
     new PointsMaterial({ map: glow, color: 0xffbf6b, size: 5, transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false }),
   );
   scene.add(poles, heads, pools, halos);
 }
 
-/** Dark silhouettes far beyond the city, with a few dim windows: a skyline, never clickable. */
-function skyline(scene: Scene, nearest: number): void {
-  const random = seeded(7_919);
-  const count = 140;
-  const towers = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshBasicMaterial({ color: 0x070a19 }), count);
-  const lights: number[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const angle = (index / count) * Math.PI * 2 + random() * 0.04;
-    const distance = nearest + random() * nearest * 0.9;
-    const width = 6 + random() * 12;
-    const height = 8 + random() * 26 + (distance / nearest - 1) * 30;
-    const position = new Vector3(Math.sin(angle) * distance, 0, Math.cos(angle) * distance);
-    setInstance(towers, index, position, new Vector3(width, height, width), angle);
-    const inward = position.clone().normalize().multiplyScalar(-(width / 2 + 0.2));
-    const across = new Vector3(Math.cos(angle), 0, -Math.sin(angle));
-    for (let light = 0; light < 5; light += 1) {
-      const spot = position.clone().add(inward).addScaledVector(across, (random() - 0.5) * width * 0.8);
-      lights.push(spot.x, 2 + random() * (height - 3), spot.z);
+/** Shared by the skyline's towers and lights: how much of the horizon's haze lies between the camera and a point. */
+const HAZE = `
+uniform float hazeNear;
+uniform float hazeFar;
+float hazeAt(vec3 world) {
+  return mix(0.2, 0.55, smoothstep(hazeNear, hazeFar, distance(world, cameraPosition)));
+}`;
+
+const TOWER_VERTEX = `
+${HAZE}
+varying float vHaze;
+varying float vHeight;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vHaze = hazeAt(world.xyz);
+  vHeight = world.y;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+/** Flat, dark and crisp, lighter with distance, and melting into the haze near the ground. */
+const TOWER_FRAGMENT = `
+uniform vec3 silhouette;
+uniform vec3 horizon;
+varying float vHaze;
+varying float vHeight;
+void main() {
+  float mist = 1.0 - smoothstep(0.0, 14.0, vHeight);
+  gl_FragColor = vec4(mix(silhouette, horizon, clamp(vHaze + mist * 0.45, 0.0, 1.0)), 1.0);
+  #include <colorspace_fragment>
+}`;
+
+const LIGHT_VERTEX = `
+${HAZE}
+uniform vec3 horizon;
+uniform float time;
+uniform float pixelRatio;
+attribute vec3 tint;
+attribute float size;
+attribute float blink;
+varying vec3 vColour;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  // sign(time) keeps every light steady while time stands still (reduced motion), and out of step otherwise.
+  float pulse = 1.0 - blink * 0.65 * (0.5 - 0.5 * cos(time * 2.0 + position.x * sign(time)));
+  vColour = mix(tint * pulse, horizon, hazeAt(world.xyz));
+  gl_PointSize = size * pixelRatio;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+const LIGHT_FRAGMENT = `
+varying vec3 vColour;
+void main() {
+  gl_FragColor = vec4(vColour, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+/** All the skyline's boxes as one geometry: one draw for the whole horizon. */
+function towerGeometry(layout: Skyline): BufferGeometry {
+  const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const matrix = new Matrix4();
+  const turn = new Quaternion();
+  const up = new Vector3(0, 1, 0);
+  const boxes = layout.towers.flatMap((tower) => tower.boxes);
+  const parts = boxes.map((box) =>
+    unit.clone().applyMatrix4(matrix.compose(new Vector3(box.x, box.base, box.z), turn.setFromAxisAngle(up, box.angle), new Vector3(box.width, box.height, box.depth))),
+  );
+  const geometry = mergeGeometries(parts);
+  for (const part of [unit, ...parts]) {
+    part.dispose();
+  }
+  return geometry;
+}
+
+/** Tiny dim windows and red aircraft lights, a few pixels each whatever the distance, so they stay crisp. */
+function skylineLights(layout: Skyline, uniforms: Record<string, { value: unknown }>): Points {
+  const windowTint = new Color(0x8a6a3c);
+  const beaconTint = new Color(0xff2a1a);
+  const positions: number[] = [];
+  const tints: number[] = [];
+  const sizes: number[] = [];
+  const blinks: number[] = [];
+  const add = (spot: Vec3, colour: Color, size: number, blink: number) => {
+    positions.push(spot.x, spot.y, spot.z);
+    tints.push(colour.r, colour.g, colour.b);
+    sizes.push(size);
+    blinks.push(blink);
+  };
+  for (const tower of layout.towers) {
+    tower.windows.forEach((spot) => add(spot, windowTint, 1.5, 0));
+    if (tower.beacon) {
+      add(tower.beacon, beaconTint, 2.6, 1);
     }
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(lights, 3));
-  const windows = new Points(geometry, new PointsMaterial({ color: 0x9c7a48, size: 0.9, transparent: true, opacity: 0.8 }));
-  scene.add(towers, windows);
+  const geometry = geometryOf({ position: [positions, 3], tint: [tints, 3], size: [sizes, 1], blink: [blinks, 1] });
+  return new Points(geometry, new ShaderMaterial({ vertexShader: LIGHT_VERTEX, fragmentShader: LIGHT_FRAGMENT, uniforms }));
+}
+
+/**
+ * A distant skyline standing on the horizon all around: dark merged silhouettes fading with distance, a few dim
+ * windows and blinking aircraft lights. Never clickable. Returns the lights' uniforms, to move the blink along.
+ */
+function skyline(scene: Scene, farthest: number, pixelRatio: number): { time: { value: number } } {
+  const layout = layoutSkyline(farthest);
+  const haze = { hazeNear: { value: layout.near * 0.9 }, hazeFar: { value: layout.far * 1.1 }, horizon: { value: new Color(HORIZON) } };
+  const towers = new Mesh(
+    towerGeometry(layout),
+    new ShaderMaterial({ vertexShader: TOWER_VERTEX, fragmentShader: TOWER_FRAGMENT, uniforms: { ...haze, silhouette: { value: new Color(0x03050f) } } }),
+  );
+  const lightUniforms = { ...haze, time: { value: 0 }, pixelRatio: { value: pixelRatio } };
+  scene.add(towers, skylineLights(layout, lightUniforms));
+  return lightUniforms;
 }
 
 export interface Atmosphere {
@@ -265,7 +384,7 @@ export interface Atmosphere {
 }
 
 /**
- * Everything around the buildings: sky, stars, moon, fog, light, ground, streets, lamps and a far skyline.
+ * Everything around the buildings: sky, stars, moon, fog, light, endless ground, streets, lamps and a far skyline.
  * `viewDistance` is how far the opening view stands from the city, so the fog is light at that distance;
  * `farthest` is the farthest the camera may go, so the skyline always stands beyond it.
  */
@@ -274,7 +393,7 @@ export function addAtmosphere(
   plan: CityPlan,
   options: { viewDistance: number; farthest: number; pixelRatio: number; districts: readonly { name: string; path: string }[] },
 ): Atmosphere {
-  scene.fog = new FogExp2(FOG, 0.42 / options.viewDistance);
+  scene.fog = new FogExp2(HORIZON, 0.42 / options.viewDistance);
   scene.add(new HemisphereLight(0x5b6cc0, 0x0b0e1f, 2.4));
   const moonLight = new DirectionalLight(0xc0ccff, 1.6);
   moonLight.position.copy(MOON_DIRECTION).multiplyScalar(100);
@@ -286,10 +405,11 @@ export function addAtmosphere(
   ground(scene, plan);
   scene.add(...districtSigns(plan, options.districts));
   streetLamps(scene, plan);
-  skyline(scene, options.farthest + 30);
+  const lights = skyline(scene, options.farthest, options.pixelRatio);
   return {
     update(seconds) {
       field.material.uniforms.time.value = seconds;
+      lights.time.value = seconds;
     },
   };
 }
