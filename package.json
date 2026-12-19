@@ -17,10 +17,13 @@
     "@future-agi/omega-core": "1.5.x",
     "@future-agi/omega-memory": "1.5.x",
     "@future-agi/omega-sdk": "1.5.x",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }
