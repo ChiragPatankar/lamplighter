@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { LamplighterConfig } from '../src/config.ts';
 import type { Crew } from '../src/crew.ts';
 import { execCommand, type Exec } from '../src/exec.ts';
@@ -26,11 +26,15 @@ export function writeFiles(root: string, files: Record<string, string>): void {
   }
 }
 
-/** The PATH git() runs git with: fixed, unwriteable system directories only (git lives in /usr/bin). */
-export const FIXED_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter);
+/** Where git lives on macOS and Linux; run by absolute path so no PATH lookup happens. */
+export const GIT = '/usr/bin/git';
 
 export function git(repo: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: FIXED_PATH } }).trim();
+  return execFileSync(GIT, args, {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+  }).trim();
 }
 
 /** A git repo with the given files committed on main. */
