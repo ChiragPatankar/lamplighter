@@ -1,6 +1,17 @@
 import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
+import { toTsPath } from './git.ts';
 import type { LearnedLesson } from './lessons.ts';
-import { type CurvePoint, type FileStatus, type Ledger, type LedgerFile, learningCurve, type StatusCounts, summarize } from './state.ts';
+import {
+  type CurvePoint,
+  type FileStatus,
+  type Ledger,
+  type LedgerFile,
+  learningCurve,
+  type SonarFinding,
+  type SonarStatus,
+  type StatusCounts,
+  summarize,
+} from './state.ts';
 import { trimEndWhere } from './text.ts';
 
 /** One line of events.jsonl. */
@@ -43,6 +54,43 @@ export interface ReportFile {
   startedAt?: number;
   finishedAt?: number;
   durationMs?: number;
+  /** What SonarQube said about the lit file; undefined when the Watch never checked it. */
+  sonar?: ReportSonar;
+}
+
+export interface ReportSonar {
+  status: SonarStatus;
+  /** Findings still open. */
+  issues: SonarFinding[];
+  /** Findings Tirion fixed tonight. */
+  fixed: SonarFinding[];
+  fixAttempts: number;
+}
+
+/** A migrated file SonarQube still flags after Tirion's fix attempts. */
+export interface SonarNote {
+  /** The .ts path SonarQube knows. */
+  path: string;
+  issues: SonarFinding[];
+  fixAttempts: number;
+}
+
+/** The SonarQube Watch's night, for the tile and its section. */
+export interface SonarSummary {
+  /** Whether the Watch ran at all. */
+  watched: boolean;
+  /** Files SonarQube analyzed: clean, fixed or with findings. */
+  analyzed: number;
+  clean: number;
+  fixed: number;
+  withIssues: number;
+  unanalyzed: number;
+  /** Batches pushed for SonarQube to analyze. */
+  batches: number;
+  /** Findings Tirion fixed tonight, by rule, most first. */
+  fixedByRule: { rule: string; count: number }[];
+  qualityGate?: { status: string; checkedAt: string };
+  notes: SonarNote[];
 }
 
 export interface District {
@@ -80,7 +128,7 @@ export interface ReportLesson {
   learnedAt: string;
 }
 
-export type IncidentKind = 'shift' | 'restart' | 'resume' | 'interrupted' | 'break' | 'stale_tirion';
+export type IncidentKind = 'shift' | 'restart' | 'resume' | 'interrupted' | 'break' | 'stale_tirion' | 'sonar';
 
 export interface Incident {
   at: string;
@@ -120,6 +168,7 @@ export interface ReportModel {
   lessons: ReportLesson[];
   incidents: Incident[];
   tirion: TirionUsage;
+  sonar: SonarSummary;
 }
 
 const HOUR_MS = 3_600_000;
@@ -232,6 +281,36 @@ function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<stri
     startedAt: msSince(start, file.startedAt),
     finishedAt: msSince(start, file.finishedAt),
     durationMs: file.durationMs,
+    ...(file.sonar ? { sonar: reportSonar(file.sonar) } : {}),
+  };
+}
+
+function reportSonar(sonar: NonNullable<LedgerFile['sonar']>): ReportSonar {
+  return { status: sonar.status, issues: sonar.issues, fixed: sonar.fixed ?? [], fixAttempts: sonar.fixAttempts ?? 0 };
+}
+
+/** Counts by SonarQube status, the findings fixed by rule, the quality gate and the files left for a human. */
+export function sonarSummary(ledger: Ledger): SonarSummary {
+  const checked = ledger.files.filter((file) => file.sonar !== undefined);
+  const count = (status: SonarStatus) => checked.filter((file) => file.sonar?.status === status).length;
+  const rules = new Map<string, number>();
+  for (const finding of checked.flatMap((file) => file.sonar?.fixed ?? [])) {
+    rules.set(finding.rule, (rules.get(finding.rule) ?? 0) + 1);
+  }
+  const [clean, fixed, withIssues] = [count('clean'), count('fixed'), count('issues')];
+  return {
+    watched: ledger.sonar !== undefined || checked.length > 0,
+    analyzed: clean + fixed + withIssues,
+    clean,
+    fixed,
+    withIssues,
+    unanalyzed: count('unanalyzed'),
+    batches: ledger.sonar?.batches.length ?? 0,
+    fixedByRule: [...rules].map(([rule, total]) => ({ rule, count: total })).sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule)),
+    ...(ledger.sonar?.qualityGate ? { qualityGate: ledger.sonar.qualityGate } : {}),
+    notes: checked
+      .filter((file) => file.sonar?.status === 'issues')
+      .map((file) => ({ path: toTsPath(file.path), issues: file.sonar?.issues ?? [], fixAttempts: file.sonar?.fixAttempts ?? 0 })),
   };
 }
 
@@ -329,6 +408,12 @@ const INCIDENTS: Record<string, [IncidentKind, Describe]> = {
   break: ['break', (event) => `Provider limit on ${str(event, 'path')}: the crew took a ${str(event, 'minutes')} minute break`],
   stale_tirion_stopped: ['stale_tirion', (event) => `Stopped a leftover Tirion from an earlier shift (pid ${str(event, 'pid')})`],
   shift_end: ['shift', (event) => `The shift ended (${str(event, 'stopReason')})`],
+  batch_analyzed: [
+    'sonar',
+    (event) =>
+      `SonarQube analyzed batch ${str(event, 'batch')}: ${num(event, 'clean') ?? 0} clean, ${num(event, 'fixed') ?? 0} fixed, ${num(event, 'issues') ?? 0} with findings`,
+  ],
+  batch_unanalyzed: ['sonar', (event) => `SonarQube did not analyze batch ${str(event, 'batch')} in time`],
 };
 
 /** The night's notable moments, oldest first. */
@@ -438,6 +523,7 @@ export function buildReport({ ledger, events, lessons, lines, now, repo }: Repor
     lessons: lessons.map(({ text, tags, learnedFrom, failedCheck, learnedAt }) => ({ text, tags, learnedFrom, failedCheck, learnedAt })),
     incidents: incidents(events),
     tirion: tirionUsage(events),
+    sonar: sonarSummary(ledger),
   };
 }
 
@@ -517,7 +603,41 @@ export function statTiles(model: ReportModel): StatTile[] {
     { label: 'Lessons learned', value: formatNumber(model.lessons.length), note: 'kept in Omega memory' },
     { label: 'Restarts survived', value: formatNumber(model.restarts), note: 'resumed from checkpoints' },
     { label: 'Tirion runs', value: formatNumber(tirion.runs), note: `${tirion.migrations} migrations · ${tirion.attacks} attacks${tokens}` },
+    sonarTile(model.sonar),
   ];
+}
+
+function sonarTile(sonar: SonarSummary): StatTile {
+  const label = 'SonarQube clean';
+  if (!sonar.watched) {
+    return { label, value: '–', note: 'the Watch was off tonight' };
+  }
+  const gate = sonar.qualityGate ? `quality gate ${sonar.qualityGate.status}` : 'quality gate not read';
+  return {
+    label,
+    value: `${formatNumber(sonar.clean + sonar.fixed)}/${formatNumber(sonar.analyzed)}`,
+    note: `${formatNumber(sonar.fixed)} fixed overnight · ${gate}`,
+  };
+}
+
+/** e.g. "typescript:S1854 at line 3: Remove this useless assignment." */
+export function findingText({ rule, line, message }: SonarFinding): string {
+  return `${rule} ${line === undefined ? 'on the file' : `at line ${line}`}: ${message}`;
+}
+
+/** "2 findings left after 1 fix attempt" */
+export function sonarNoteText(note: SonarNote): string {
+  return `${plural(note.issues.length, 'finding')} left after ${plural(note.fixAttempts, 'fix attempt')}`;
+}
+
+/** "5 of 6 analyzed files are clean (2 fixed overnight by Tirion) · 1 with findings · 0 not analyzed in time" */
+export function sonarSentence(sonar: SonarSummary): string {
+  return [
+    `${formatNumber(sonar.clean + sonar.fixed)} of ${plural(sonar.analyzed, 'analyzed file')} clean (${formatNumber(sonar.fixed)} fixed overnight by Tirion)`,
+    `${formatNumber(sonar.withIssues)} with findings`,
+    `${formatNumber(sonar.unanalyzed)} not analyzed in time`,
+    `${plural(sonar.batches, 'batch', 'batches')} pushed`,
+  ].join(' · ');
 }
 
 /** "Saboteur: survived" in words, or nothing for a file never attacked. */

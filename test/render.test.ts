@@ -109,14 +109,87 @@ test('neither page names the repo by its absolute path, only by its name and a r
   assert.ok(renderMarkdown(withoutRemote).includes('unchanged in `ramda`'));
 });
 
-test('the six stat tiles sit in a grid of 6, 3 or 2 columns, never 5 and 1', () => {
+test('the seven stat tiles sit in a grid of 7, 4 or 2 columns, the odd last tile spanning both on a phone', () => {
   const html = renderHtml(buildReport(sampleInputs()));
 
-  assert.equal(count(html, '<div class="tile">'), 6);
-  assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
-  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
-  assert.match(html, /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  assert.equal(count(html, '<div class="tile">'), 7);
+  assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/);
+  assert.match(
+    html,
+    /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\.tile:last-child:nth-child\(odd\)\{grid-column:span 2\}\}/,
+  );
   assert.equal(html.includes('auto-fit'), false);
+});
+
+/** The sample night as the SonarQube Watch left it: one file clean, one fixed overnight, one still flagged. */
+function sonarModel() {
+  const ledger = sampleLedger();
+  const finding = { rule: 'typescript:S1854', severity: 'MAJOR', line: 3, message: 'Remove this useless assignment.' };
+  ledger.files[0].sonar = { status: 'clean', issues: [], checkedAt: at('01:00:00') };
+  ledger.files[1].sonar = { status: 'fixed', issues: [], fixed: [finding, { ...finding, line: 9 }], fixAttempts: 1, checkedAt: at('02:00:00') };
+  ledger.files.push({
+    path: EVIL_PATH,
+    status: 'lit',
+    attempts: 1,
+    finishedAt: at('02:05:00'),
+    sonar: { status: 'issues', issues: [{ ...finding, message: '<b>Remove</b> this.' }], fixAttempts: 1, checkedAt: at('02:10:00') },
+  });
+  ledger.sonar = { batches: [], queued: [], fixJobs: [], qualityGate: { status: 'OK', checkedAt: at('02:12:00') } };
+  return buildReport(sampleInputs({ ledger }));
+}
+
+test('the SonarQube tile, section and notes tell what SonarQube found on the migrated files', () => {
+  const model = sonarModel();
+  assert.deepEqual(
+    { analyzed: model.sonar.analyzed, clean: model.sonar.clean, fixed: model.sonar.fixed, withIssues: model.sonar.withIssues },
+    { analyzed: 3, clean: 1, fixed: 1, withIssues: 1 },
+  );
+  assert.deepEqual(model.sonar.fixedByRule, [{ rule: 'typescript:S1854', count: 2 }]);
+
+  const html = renderHtml(model, { utcOffsetMinutes: 60 });
+  assert.ok(html.includes('<div class="value">2/3</div><div class="label">SonarQube clean</div><div class="note">1 fixed overnight · quality gate OK</div>'));
+  assert.ok(html.includes('<h2>SonarQube on the migrated files</h2>'));
+  assert.ok(html.includes('<strong class="gate-ok">OK</strong> <span class="muted">read at 03:12</span>'));
+  assert.ok(html.includes('<tr><td><code>typescript:S1854</code></td><td class="num">2</td></tr>'));
+  assert.ok(html.includes('<h3>SonarQube notes</h3>'));
+  assert.ok(html.includes('1 finding left after 1 fix attempt<ul><li>typescript:S1854 at line 3: &lt;b&gt;Remove&lt;/b&gt; this.</li></ul>'));
+  assert.equal(html.includes('<b>Remove'), false);
+
+  const markdown = renderMarkdown(model);
+  assert.ok(markdown.includes('## SonarQube on the migrated files'));
+  assert.ok(markdown.includes('2 of 3 analyzed files clean (1 fixed overnight by Tirion) · 1 with findings · 0 not analyzed in time · 0 batches pushed'));
+  assert.ok(markdown.includes('| `typescript:S1854` | 2 |'));
+  assert.match(markdown, /\| \*\*Count\*\* \| \*\*3\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*3\*\* \| \*\*2\/3\*\* \|/);
+});
+
+test('a night without the Watch says so, in the tile and the section', () => {
+  const model = buildReport(sampleInputs());
+  assert.equal(model.sonar.watched, false);
+  const html = renderHtml(model);
+  assert.ok(html.includes('<div class="value">–</div><div class="label">SonarQube clean</div><div class="note">the Watch was off tonight</div>'));
+  assert.ok(html.includes('The SonarQube Watch was off tonight'));
+  assert.equal(html.includes('SonarQube notes'), false);
+  assert.ok(renderMarkdown(model).includes('The SonarQube Watch was off tonight: it runs with `--push`'));
+});
+
+test("every file's data, SonarQube status included, is embedded for the page, with no markup inside", () => {
+  const model = sonarModel();
+  const html = renderHtml(model);
+
+  const match = /<script type="application\/json" id="ledger-files">([^<]*)<\/script>/.exec(html);
+  assert.ok(match);
+  const files = JSON.parse(match[1]) as Array<{ path: string; status: string; sonar: { status: string; issues: unknown[] } | null }>;
+  assert.equal(files.length, model.total);
+  assert.deepEqual(files.map((file) => file.path), model.files.map((file) => file.path));
+  assert.deepEqual(files.at(-1)?.sonar?.status, 'issues');
+  assert.equal(files.at(-1)?.path, EVIL_PATH);
+  assert.equal(files[0].sonar?.status, 'clean');
+  assert.equal(files[4].sonar, null);
+  // Each building points at its file's entry, and carries the SonarQube status itself.
+  assert.match(html, /<g class="bldg st-lit" data-file="0" data-status="lit" data-sonar="clean"/);
+  assert.match(html, /<title>source\/internal\/_isArray\.js · lit · 2 attempts · Saboteur: unchallenged · SonarQube: fixed · /);
+  assert.equal(html.includes('<img'), false);
 });
 
 test('during the replay lit windows switch straight to full amber, and only work in progress flickers', () => {

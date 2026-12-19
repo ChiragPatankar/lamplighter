@@ -79,6 +79,12 @@ export async function commitAll(exec: Exec, repo: string, include: readonly stri
   await gitOrThrow(exec, repo, ['commit', '-m', message]);
 }
 
+/** Whether `ancestor` is `descendant` or one of its ancestors; false too when git does not know either commit. */
+export async function isAncestor(exec: Exec, repo: string, ancestor: string, descendant: string): Promise<boolean> {
+  const result = await git(exec, repo, ['merge-base', '--is-ancestor', ancestor, descendant]);
+  return result.exitCode === 0;
+}
+
 export async function push(exec: Exec, repo: string): Promise<CommandResult> {
   return git(exec, repo, ['push']);
 }

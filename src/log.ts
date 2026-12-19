@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type AgentName = 'surveyor' | 'lamplighter' | 'inspector' | 'saboteur' | 'nightclerk' | 'crew';
+export type AgentName = 'surveyor' | 'lamplighter' | 'inspector' | 'saboteur' | 'nightclerk' | 'sonar' | 'crew';
 
 export type EventData = Record<string, unknown>;
 

@@ -14,7 +14,8 @@ import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
 
 const USAGE = `Usage:
   tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
-                       [--model M] [--effort E] [--push] [--no-saboteur] [--state-dir state] [--runs-dir runs]
+                       [--model M] [--effort E] [--push] [--no-saboteur] [--no-sonar]
+                       [--state-dir state] [--runs-dir runs]
   tsx src/cli.ts status [--state-dir state]
   tsx src/cli.ts ledger [--state-dir state] [--runs-dir runs]`;
 
@@ -27,6 +28,7 @@ const OPTIONS = {
   effort: { type: 'string', default: DEFAULT_EFFORT },
   push: { type: 'boolean', default: false },
   saboteur: { type: 'boolean', default: true },
+  sonar: { type: 'boolean', default: true },
   'state-dir': { type: 'string', default: 'state' },
   'runs-dir': { type: 'string', default: 'runs' },
 } as const;
@@ -92,6 +94,9 @@ async function night(values: Values): Promise<void> {
   const config = loadConfig(values.config);
   if (!values.saboteur) {
     config.saboteur = { ...config.saboteur, enabled: false };
+  }
+  if (!values.sonar) {
+    config.sonar = { ...config.sonar, enabled: false };
   }
   const options = {
     config,

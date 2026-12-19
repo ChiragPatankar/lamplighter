@@ -1,4 +1,15 @@
-import { formatClock, formatNumber, formatOffset, headline, type ReportModel, statTiles, subline } from './report.ts';
+import {
+  findingText,
+  formatClock,
+  formatNumber,
+  formatOffset,
+  headline,
+  type ReportModel,
+  sonarNoteText,
+  sonarSentence,
+  statTiles,
+  subline,
+} from './report.ts';
 
 export interface MarkdownOptions {
   /** Times are shown at this UTC offset, in minutes. */
@@ -74,6 +85,39 @@ function held(model: ReportModel): string[] {
   );
 }
 
+function sonarNotes(model: ReportModel): string[] {
+  if (model.sonar.notes.length === 0) {
+    return [];
+  }
+  return [
+    '',
+    'SonarQube notes: lit files SonarQube still flags after Tirion tried to fix them.',
+    '',
+    ...model.sonar.notes.map(
+      (note) => `- ${code(note.path)}: ${md(sonarNoteText(note))}: ${note.issues.map((issue) => md(findingText(issue))).join('; ')}`,
+    ),
+  ];
+}
+
+function sonar(model: ReportModel, offset: number): string[] {
+  const { sonar: summary } = model;
+  if (!summary.watched) {
+    return ['The SonarQube Watch was off tonight: it runs with `--push`, as SonarQube analyzes every push.'];
+  }
+  const gate = summary.qualityGate
+    ? `Quality gate on the target repo: **${md(summary.qualityGate.status)}** (read at ${formatClock(summary.qualityGate.checkedAt, offset)}).`
+    : 'Quality gate on the target repo: not read yet.';
+  const fixed =
+    summary.fixedByRule.length === 0
+      ? ['No SonarQube findings were fixed overnight.']
+      : table(
+          ['Rule', 'Findings fixed overnight'],
+          summary.fixedByRule.map((entry) => [code(entry.rule), String(entry.count)]),
+          ['---', '---:'],
+        );
+  return [gate, '', md(sonarSentence(summary)), '', ...fixed];
+}
+
 function lessons(model: ReportModel): string[] {
   if (model.lessons.length === 0) {
     return ['No lessons tonight: nothing failed in a way worth remembering.'];
@@ -114,6 +158,11 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     '## Needs a human',
     '',
     ...held(model),
+    ...sonarNotes(model),
+    '',
+    '## SonarQube on the migrated files',
+    '',
+    ...sonar(model, offset),
     '',
     '## Lessons learned tonight',
     '',

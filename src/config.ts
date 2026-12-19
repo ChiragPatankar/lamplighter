@@ -11,6 +11,23 @@ export interface SaboteurConfig {
   timeoutSeconds: number;
 }
 
+/** The SonarQube Watch's settings (the `sonar` section). */
+export interface SonarConfig {
+  /** Watch SonarQube's analysis of every pushed batch; `--no-sonar` turns it off for a shift. Needs `--push`. */
+  enabled: boolean;
+  /** SonarQube's base URL, e.g. https://sonarcloud.io. */
+  host: string;
+  projectKey: string;
+  /** The branch SonarQube analyzes on every push. */
+  branch: string;
+  /** Push once after this many newly lit files. */
+  batchSize: number;
+  /** A pushed batch with no analysis after this long counts as unanalyzed. */
+  analysisTimeoutMinutes: number;
+  /** Tirion's attempts at fixing one file's findings. */
+  maxFixAttempts: number;
+}
+
 /** The target repo and how to check it, read from lamplighter.config.json. */
 export interface LamplighterConfig {
   /** Absolute path to the target repo. */
@@ -29,9 +46,13 @@ export interface LamplighterConfig {
   /** Wall-clock limit for one Tirion run, in seconds. */
   timeoutSeconds: number;
   saboteur: SaboteurConfig;
+  sonar: SonarConfig;
 }
 
-type RawConfig = Partial<Omit<LamplighterConfig, 'saboteur'>> & { saboteur?: Partial<SaboteurConfig> };
+type RawConfig = Partial<Omit<LamplighterConfig, 'saboteur' | 'sonar'>> & {
+  saboteur?: Partial<SaboteurConfig>;
+  sonar?: Partial<SonarConfig>;
+};
 
 export const DEFAULT_CONFIG_FILE = 'lamplighter.config.json';
 
@@ -50,7 +71,39 @@ const DEFAULTS = {
     command: 'BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --timeout 20000',
     timeoutSeconds: 120,
   },
+  sonar: {
+    enabled: true,
+    host: 'https://sonarcloud.io',
+    projectKey: 'ChiragPatankar_ramda',
+    branch: 'master',
+    batchSize: 8,
+    analysisTimeoutMinutes: 20,
+    maxFixAttempts: 1,
+  },
 };
+
+/** The sonar section merged over the defaults, with a usable host and positive whole numbers; otherwise this throws. */
+function sonarConfig(raw: Partial<SonarConfig> | undefined, configPath: string): SonarConfig {
+  const sonar = { ...DEFAULTS.sonar, ...raw };
+  let protocol: string;
+  try {
+    protocol = new URL(sonar.host).protocol;
+  } catch {
+    protocol = '';
+  }
+  if (protocol !== 'https:' && protocol !== 'http:') {
+    throw new TypeError(`sonar.host must be an http(s) URL in ${configPath}, got "${String(sonar.host)}"`);
+  }
+  for (const key of ['batchSize', 'analysisTimeoutMinutes'] as const) {
+    if (!Number.isInteger(sonar[key]) || sonar[key] < 1) {
+      throw new TypeError(`sonar.${key} must be a whole number of 1 or more in ${configPath}`);
+    }
+  }
+  if (!Number.isInteger(sonar.maxFixAttempts) || sonar.maxFixAttempts < 0) {
+    throw new TypeError(`sonar.maxFixAttempts must be a whole number of 0 or more in ${configPath}`);
+  }
+  return sonar;
+}
 
 /**
  * Reads the config file; relative `repo` paths resolve against the file's directory. The repo must be a git
@@ -68,6 +121,7 @@ export function loadConfig(
   return {
     ...merged,
     saboteur: { ...DEFAULTS.saboteur, ...raw.saboteur },
+    sonar: sonarConfig(raw.sonar, configPath),
     repo: resolveRepo(configPath, merged.repo),
     tirionBin: env.LAMPLIGHTER_TIRION_BIN ?? merged.tirionBin,
   };

@@ -8,6 +8,7 @@ import { execCommand, type Exec } from '../src/exec.ts';
 import { type CrewLessons, LessonBook, type LessonRequest, type LessonWriter } from '../src/lessons.ts';
 import type { AgentName, NightLog } from '../src/log.ts';
 import { createLedger, type Ledger } from '../src/state.ts';
+import { FIX_TASK_START } from '../src/watch.ts';
 
 export const SOURCE_FILES: Record<string, string> = {
   'source/a.js': 'export default function a(x) {\n  return x;\n}\n',
@@ -50,6 +51,15 @@ export function gitRepo(files: Record<string, string> = SOURCE_FILES): string {
   return repo;
 }
 
+/** Gives the repo a bare origin to push to, with main pushed and tracked; returns the origin's path. */
+export function withOrigin(repo: string): string {
+  const origin = tempDir('origin');
+  git(origin, 'init', '--quiet', '--bare', '--initial-branch=main');
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+  return origin;
+}
+
 export function commitSubjects(repo: string): string[] {
   return git(repo, 'log', '--format=%s').split('\n');
 }
@@ -66,6 +76,15 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
     timeoutSeconds: 60,
     // Off unless a test turns it on; a fake Saboteur's tests are plain Node scripts.
     saboteur: { enabled: false, command: 'node', timeoutSeconds: 30 },
+    sonar: {
+      enabled: true,
+      host: 'https://sonar.invalid',
+      projectKey: 'night_ramda',
+      branch: 'main',
+      batchSize: 8,
+      analysisTimeoutMinutes: 20,
+      maxFixAttempts: 1,
+    },
     ...overrides,
   };
 }
@@ -124,6 +143,8 @@ export interface FakeTirion {
   sabotageCallsFile: string;
   /** One JSON line per migration call: the full task Tirion was given. */
   tasksFile: string;
+  /** One JSON line per SonarQube fix call: the full task Tirion was given. */
+  fixTasksFile: string;
 }
 
 export interface FakeTirionOptions {
@@ -131,7 +152,12 @@ export interface FakeTirionOptions {
   providerDownOnce?: boolean;
   /** Paths the fake Saboteur breaks: its test prints a counterexample and fails. Every other file survives. */
   breaks?: string[];
+  /** .ts paths whose SonarQube fix hides the findings behind a NOSONAR comment instead of fixing them. */
+  suppressesFindings?: string[];
 }
+
+/** The line the fake Tirion's SonarQube fix appends; a fake SonarQube reports no findings on a file holding it. */
+export const SONAR_FIX_LINE = '// fixed for SonarQube';
 
 /**
  * A stand-in for Tirion: reads the task from stdin, records the path, does the `git mv`
@@ -141,6 +167,8 @@ export interface FakeTirionOptions {
  * (a task that names a previous failure) is recorded as `<path> retry`.
  * Given the Saboteur's task instead, it writes a test (a plain Node script) that passes when the old copy
  * is in place, or fails with a counterexample for a path in `breaks`.
+ * Given a SonarQube fix task, it appends SONAR_FIX_LINE to the file, or a NOSONAR comment for a path in
+ * `suppressesFindings`.
  */
 export function fakeTirion(dir: string, options: FakeTirionOptions = {}): FakeTirion {
   const bin = join(dir, 'fake-tirion.mjs');
@@ -149,6 +177,7 @@ export function fakeTirion(dir: string, options: FakeTirionOptions = {}): FakeTi
   const pidFile = join(dir, 'tirion-hang.pid');
   const heartbeatFile = join(dir, 'tirion-heartbeat.log');
   const tasksFile = join(dir, 'tirion-tasks.jsonl');
+  const fixTasksFile = join(dir, 'tirion-fix-tasks.jsonl');
   const marker = join(dir, 'tirion-hung');
   const script = `#!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -166,6 +195,14 @@ if (task.startsWith('You are the Saboteur')) {
     ? "console.log('Property failed after 3 tests');\\nconsole.log('  Counterexample: [-1]');\\nprocess.exit(1);\\n"
     : 'process.exit(require("node:fs").existsSync(' + JSON.stringify(oldCopy) + ') ? 0 : 2);\\n');
   process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: broken ? 'BROKEN: [-1]' : 'SURVIVED' }));
+  process.exit(0);
+}
+if (task.startsWith(${JSON.stringify(FIX_TASK_START)})) {
+  const tsPath = task.split('\\n')[0].slice(${FIX_TASK_START.length + 1}, -1);
+  appendFileSync(${JSON.stringify(fixTasksFile)}, JSON.stringify(task) + '\\n');
+  const suppress = ${JSON.stringify(options.suppressesFindings ?? [])}.includes(tsPath);
+  appendFileSync(tsPath, (suppress ? '// NOSONAR' : ${JSON.stringify(SONAR_FIX_LINE)}) + '\\n');
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Fixed.\\nDONE' }));
   process.exit(0);
 }
 const path = task.match(/TypeScript: (.+)\\.$/m)[1];
@@ -190,5 +227,5 @@ if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.str
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
-  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile, tasksFile };
+  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile, tasksFile, fixTasksFile };
 }

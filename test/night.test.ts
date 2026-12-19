@@ -9,7 +9,7 @@ import { LEDGER_HTML, LEDGER_MD } from '../src/morning.ts';
 import { nextBreakMinutes, runNight } from '../src/night.ts';
 import { type Ledger, loadLedger } from '../src/state.ts';
 import { CHECKPOINT_FILE, describeResume } from '../src/workflow.ts';
-import { commitSubjects, fakeLessons, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig } from './helpers.ts';
+import { commitSubjects, fakeLessons, fakeTirion, git, gitRepo, memoryLog, tempDir, testConfig, withOrigin } from './helpers.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CLI = join(ROOT, 'src/cli.ts');
@@ -352,4 +352,17 @@ test('--no-saboteur lights files without attacking them', async () => {
   assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
   assert.equal(existsSync(tirion.sabotageCallsFile), false);
   assert.doesNotMatch(nightLog(setup.work), /\[saboteur\]/);
+});
+
+test('--push --no-sonar pushes after every lit file, as before the SonarQube Watch, and never asks SonarQube', async () => {
+  const setup = plugSetup();
+  const origin = withOrigin(setup.repo);
+  const tirion = fakeTirion(setup.work);
+
+  assert.equal(await exited(startNight(setup, tirion.bin, ['--push', '--no-sonar', '--no-saboteur'])), 0);
+
+  assert.deepEqual(commitSubjects(setup.repo), LIT_ALL);
+  assert.equal(git(origin, 'rev-parse', 'main'), git(setup.repo, 'rev-parse', 'HEAD'));
+  assert.equal(nightLog(setup.work).split('[crew] pushed the target repo\n').length - 1, 3);
+  assert.doesNotMatch(nightLog(setup.work), /\[sonar\]/);
 });

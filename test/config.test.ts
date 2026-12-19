@@ -35,6 +35,39 @@ test('a saboteur section overrides only the settings it names', () => {
   assert.ok(config.repo.endsWith('/target'));
 });
 
+const SONAR_DEFAULTS = {
+  enabled: true,
+  host: 'https://sonarcloud.io',
+  projectKey: 'ChiragPatankar_ramda',
+  branch: 'master',
+  batchSize: 8,
+  analysisTimeoutMinutes: 20,
+  maxFixAttempts: 1,
+};
+
+test('the SonarQube Watch watches the Ramda fork on SonarQube Cloud by default, and in the shipped config', () => {
+  assert.deepEqual(loadConfig(configFile({}), {}).sonar, SONAR_DEFAULTS);
+  assert.deepEqual(loadConfig('lamplighter.config.json', {}).sonar, SONAR_DEFAULTS);
+});
+
+test('a sonar section overrides only the settings it names', () => {
+  const config = loadConfig(configFile({ sonar: { batchSize: 3, maxFixAttempts: 0 } }), {});
+  assert.deepEqual(config.sonar, { ...SONAR_DEFAULTS, batchSize: 3, maxFixAttempts: 0 });
+});
+
+test('a sonar section with an unusable host or count is refused', () => {
+  const cases: Array<[Record<string, unknown>, RegExp]> = [
+    [{ host: 'file:///etc/passwd' }, /sonar\.host must be an http\(s\) URL/],
+    [{ host: 'not a url' }, /sonar\.host must be an http\(s\) URL/],
+    [{ batchSize: 0 }, /sonar\.batchSize must be a whole number of 1 or more/],
+    [{ analysisTimeoutMinutes: 2.5 }, /sonar\.analysisTimeoutMinutes must be a whole number/],
+    [{ maxFixAttempts: -1 }, /sonar\.maxFixAttempts must be a whole number of 0 or more/],
+  ];
+  for (const [sonar, message] of cases) {
+    assert.throws(() => loadConfig(configFile({ sonar }), {}), message, JSON.stringify(sonar));
+  }
+});
+
 test('a relative repo resolves against the config file, to an absolute path', () => {
   const path = configFile({});
   assert.equal(loadConfig(path, {}).repo, join(dirname(dirname(path)), 'ramda'));

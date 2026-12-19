@@ -1,5 +1,6 @@
 import {
   type District,
+  findingText,
   formatClock,
   formatDuration,
   formatNumber,
@@ -10,6 +11,8 @@ import {
   type ReportFile,
   type ReportModel,
   sabotageText,
+  sonarNoteText,
+  sonarSentence,
   STATUS_WORDS,
   statTiles,
   subline,
@@ -216,11 +219,15 @@ function tooltip(file: ReportFile): string {
   const status = file.status === 'pending' && file.attempts > 0 ? 'waiting for a retry' : STATUS_WORDS[file.status];
   const attempts = `${file.attempts} ${file.attempts === 1 ? 'attempt' : 'attempts'}`;
   const duration = file.durationMs === undefined ? 'no time recorded' : formatSeconds(file.durationMs);
-  return [file.path, status, attempts, sabotageText(file.sabotage), duration, `${formatNumber(file.lines)} lines`].join(' · ');
+  const sonar = file.sonar ? [`SonarQube: ${file.sonar.status}`] : [];
+  return [file.path, status, attempts, sabotageText(file.sabotage), ...sonar, duration, `${formatNumber(file.lines)} lines`].join(' · ');
 }
 
-function dataAttributes(file: ReportFile): string {
-  const attributes = [`data-status="${file.status}"`];
+function dataAttributes(file: ReportFile, index: number): string {
+  const attributes = [`data-file="${index}"`, `data-status="${file.status}"`];
+  if (file.sonar) {
+    attributes.push(`data-sonar="${file.sonar.status}"`);
+  }
   if (file.startedAt !== undefined) {
     attributes.push(`data-begin="${file.startedAt}"`);
   }
@@ -230,12 +237,12 @@ function dataAttributes(file: ReportFile): string {
   return attributes.join(' ');
 }
 
-function building(placed: PlacedBuilding, index: number): string {
+function building(placed: PlacedBuilding, index: number, fileIndex: number): string {
   const { file, x, base, width, height } = placed;
   const antenna = index % 7 === 3 && height > 30 ? `<path d="M${round(x + width / 2)} ${round(base - height)}v-6" class="antenna"/>` : '';
   const lamp = file.sabotage === 'survived' ? lampPost(placed) : '';
   return [
-    `<g class="bldg st-${file.status}" ${dataAttributes(file)}>`,
+    `<g class="bldg st-${file.status}" ${dataAttributes(file, fileIndex)}>`,
     `<title>${esc(tooltip(file))}</title>`,
     antenna,
     `<rect class="body" x="${round(x)}" y="${round(base - height)}" width="${round(width)}" height="${round(height)}"/>`,
@@ -270,7 +277,7 @@ export function renderCity(model: ReportModel, utcOffsetMinutes: number): string
     const fade = round(1 - depth * 0.06);
     return [
       `<g class="row" opacity="${fade}">`,
-      inRow.map((placed) => building(placed, layout.buildings.indexOf(placed))).join(''),
+      inRow.map((placed) => building(placed, layout.buildings.indexOf(placed), model.files.indexOf(placed.file))).join(''),
       `<path class="street" d="M${round(street.x1)} ${round(street.y)}H${round(street.x2)}"/>`,
       layout.labels.filter((label) => label.row === street.row).map(districtLabel).join(''),
       '</g>',
@@ -410,6 +417,58 @@ function heldTable(model: ReportModel): string {
   ].join('');
 }
 
+function sonarNotesList(model: ReportModel): string {
+  if (model.sonar.notes.length === 0) {
+    return '';
+  }
+  const items = model.sonar.notes.map((note) => {
+    const findings = note.issues.map((issue) => `<li>${esc(findingText(issue))}</li>`).join('');
+    return `<li><code>${esc(note.path)}</code> <span class="check">SonarQube</span> ${esc(sonarNoteText(note))}<ul>${findings}</ul></li>`;
+  });
+  return `<h3>SonarQube notes</h3><ul class="sonar-notes">${items.join('')}</ul>`;
+}
+
+function sonarBlock(model: ReportModel, utcOffsetMinutes: number): string {
+  const { sonar } = model;
+  if (!sonar.watched) {
+    return '<p class="muted">The SonarQube Watch was off tonight: it runs with --push, as SonarQube analyzes every push.</p>';
+  }
+  const gate = sonar.qualityGate
+    ? `<p class="gate">Quality gate on the target repo: <strong class="gate-${esc(sonar.qualityGate.status.toLowerCase())}">${esc(sonar.qualityGate.status)}</strong> <span class="muted">read at ${formatClock(sonar.qualityGate.checkedAt, utcOffsetMinutes)}</span></p>`
+    : '<p class="gate">Quality gate on the target repo: <span class="muted">not read yet</span></p>';
+  const rows = sonar.fixedByRule.map((entry) => `<tr><td><code>${esc(entry.rule)}</code></td><td class="num">${entry.count}</td></tr>`);
+  const fixed =
+    rows.length === 0
+      ? '<p class="muted">No SonarQube findings were fixed overnight.</p>'
+      : `<div class="table-wrap"><table><thead><tr><th>Rule</th><th class="num">Findings fixed overnight</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return `${gate}<p class="muted">${esc(sonarSentence(sonar))}</p>${fixed}`;
+}
+
+/** JSON that is safe inside a script element: no markup characters, so no file path can close the element. */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replaceAll('<', String.raw`\u003c`)
+    .replaceAll('>', String.raw`\u003e`)
+    .replaceAll('&', String.raw`\u0026`)
+    .replaceAll('\u2028', String.raw`\u2028`)
+    .replaceAll('\u2029', String.raw`\u2029`);
+}
+
+/** Every file's data, indexed by a building's data-file, for a page that shows a file when its window is clicked. */
+function fileData(model: ReportModel): string {
+  const files = model.files.map(({ path, status, attempts, lines, sabotage, lessonsUsed, durationMs, sonar }) => ({
+    path,
+    status,
+    attempts,
+    lines,
+    sabotage: sabotage ?? null,
+    lessonsUsed,
+    durationMs: durationMs ?? null,
+    sonar: sonar ?? null,
+  }));
+  return `<script type="application/json" id="ledger-files">${scriptJson(files)}</script>`;
+}
+
 function lessonsList(model: ReportModel): string {
   if (model.lessons.length === 0) {
     return '<p class="muted">No lessons tonight: nothing failed in a way worth remembering.</p>';
@@ -477,7 +536,7 @@ main{max-width:1100px;margin:0 auto;padding:40px 28px 24px}
 .eyebrow{margin:0 0 10px;color:var(--amber);font-size:13px;letter-spacing:.2em;text-transform:uppercase}
 h1{margin:0;font-size:clamp(30px,4.4vw,54px);line-height:1.12;font-weight:650;letter-spacing:-.015em}
 .sub{margin:14px 0 0;color:var(--muted);font-size:18px}
-.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin:40px 0 16px}
+.tiles{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;margin:40px 0 16px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
 .tile .value{font-size:34px;font-weight:650;line-height:1.1;color:var(--amber);font-variant-numeric:tabular-nums}
 .tile:nth-child(2) .value{color:var(--red)}
@@ -508,6 +567,12 @@ tr:last-child td{border-bottom:0}
 .check{display:inline-block;color:var(--red);font-weight:600;margin-right:4px}
 .hint{color:#8fb4ff;text-decoration:underline;text-decoration-color:#3a4f86;text-underline-offset:3px}
 .calm{color:var(--amber);font-size:18px}
+h3{margin:28px 0 12px;font-size:17px;font-weight:620}
+.sonar-notes{margin:0;padding:0 0 0 18px;display:grid;gap:10px}
+.sonar-notes ul{margin:4px 0 0;padding-left:18px;color:var(--muted);font-size:14px}
+.gate{font-size:18px}
+.gate strong{color:var(--amber)}
+.gate .gate-error{color:var(--red)}
 .muted{color:var(--muted)}
 .lessons{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .lessons li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;padding:14px 18px}
@@ -520,8 +585,8 @@ tr:last-child td{border-bottom:0}
 .incident-restart span,.incident-interrupted span{color:#ffd0a8}
 footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
 footer p{margin:4px 0}
-@media (max-width:1040px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile:last-child:nth-child(odd){grid-column:span 2}}
 @media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px}.replay input{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
 @media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}}
 `;
@@ -625,7 +690,8 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     `<p class="sub">${esc(subline(model))}</p>`,
     statTilesHtml(model),
     section('curve', 'The crew got better through the night', renderCurve(model.curve)),
-    section('held', 'Needs a human', heldTable(model)),
+    section('held', 'Needs a human', heldTable(model) + sonarNotesList(model)),
+    section('sonar', 'SonarQube on the migrated files', sonarBlock(model, offset)),
     section('lessons', 'Lessons learned tonight', lessonsList(model)),
     section('log', "The night's log", incidentLog(model, offset)),
     '</main>',
@@ -633,6 +699,7 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     '<p>Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon.</p>',
     `<p>Written at ${esc(written)} from run ${esc(model.runId)} · a night of ${esc(formatDuration(model.night.durationMs))}.</p>`,
     '</footer>',
+    fileData(model),
     `<script>${SCRIPT}</script>`,
     '</body>',
     '</html>',

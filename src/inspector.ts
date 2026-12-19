@@ -32,6 +32,28 @@ export function checkSuppressions(source: string): InspectionResult | undefined 
   return found.length > 0 ? failed('suppressions', `uses ${found.join(', ')}`) : undefined;
 }
 
+/** SonarQube's own suppression comment; a SonarQube fix must never use it. */
+export const SONAR_SUPPRESSION = 'NOSONAR';
+
+/** Only `tsPath` may differ from HEAD, and it must have changed. */
+export function checkFixedFile(tsPath: string, changed: readonly string[], repo: string): InspectionResult | undefined {
+  const others = [...new Set(changed)].filter((candidate) => candidate !== tsPath);
+  if (others.length > 0) {
+    return failed('files', `touched other files: ${others.join(', ')}`);
+  }
+  if (!existsSync(join(repo, tsPath))) {
+    return failed('files', `${tsPath} was deleted`);
+  }
+  return changed.length === 0 ? failed('files', `${tsPath} was not changed`) : undefined;
+}
+
+export function checkFixSuppressions(source: string): InspectionResult | undefined {
+  if (source.toUpperCase().includes(SONAR_SUPPRESSION)) {
+    return failed('suppressions', `uses ${SONAR_SUPPRESSION}`);
+  }
+  return checkSuppressions(source);
+}
+
 async function checkCommand(crew: Crew, check: 'typecheck' | 'test'): Promise<InspectionResult | undefined> {
   const result = await runShell(crew.exec, crew.config[check], crew.config.repo);
   if (result.exitCode === 0) {
@@ -56,6 +78,23 @@ export async function inspect(crew: Crew, path: string, lamplight: LamplightResu
   const suppressionProblem = checkSuppressions(readFileSync(join(repo, toTsPath(path)), 'utf8'));
   if (suppressionProblem) {
     return suppressionProblem;
+  }
+  return (await checkCommand(crew, 'typecheck')) ?? (await checkCommand(crew, 'test')) ?? { passed: true };
+}
+
+/**
+ * Checks Tirion's fix of SonarQube findings in one migrated file: only that file changed, no suppression of any
+ * kind (NOSONAR included), and the typecheck and tests still pass. Stops at the first failure.
+ */
+export async function inspectFix(crew: Crew, tsPath: string, lamplight: LamplightResult): Promise<InspectionResult> {
+  if (lamplight.outcome !== 'done') {
+    return failed('lamplight', lamplight.reason ?? lamplight.outcome);
+  }
+  const { repo } = crew.config;
+  const problem =
+    checkFixedFile(tsPath, await changedPaths(crew.exec, repo), repo) ?? checkFixSuppressions(readFileSync(join(repo, tsPath), 'utf8'));
+  if (problem) {
+    return problem;
   }
   return (await checkCommand(crew, 'typecheck')) ?? (await checkCommand(crew, 'test')) ?? { passed: true };
 }

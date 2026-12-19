@@ -68,7 +68,8 @@ const MAX_FAILURE_CHARS = 1500;
 
 export const LESSON_INSTRUCTIONS = [
   'You are the Night Clerk of a crew that migrates a JavaScript codebase to TypeScript, one file at a time.',
-  'An attempt to migrate a file just failed. Write ONE lesson of at most 2 sentences that would help a migrator avoid this kind of failure on OTHER files.',
+  'An attempt to migrate a file just failed, or SonarQube flagged a migrated file and the fix failed. Write ONE lesson of at most 2 sentences that would help a migrator avoid this kind of failure on OTHER files.',
+  'For a SonarQube finding, say what SonarQube flags and what to write instead.',
   'Make it general: do not name this file or its functions, describe the pattern and what to do instead.',
   'Add 1 to 3 short lowercase tags for the topic (for example "curry", "generics", "null").',
   'Reply with JSON only: {"lesson": "...", "tags": ["..."]}',

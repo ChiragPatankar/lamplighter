@@ -6,8 +6,10 @@ import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
 import type { NightLog } from './log.ts';
 import { refreshMorningLedger } from './morning.ts';
+import { createSonarClient, type SonarClient } from './sonar.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
+import { SonarWatch } from './watch.ts';
 import { deleteCheckpoint, loadCheckpoint, resumeFile, runFile } from './workflow.ts';
 
 export interface NightOptions {
@@ -24,8 +26,10 @@ export interface NightOptions {
   paceSeconds?: number;
   model?: string;
   effort?: string;
-  /** Push the target repo after every lit file. */
+  /** Push the target repo: in batches for the SonarQube Watch when it is on, else after every lit file. */
   push?: boolean;
+  /** How the SonarQube Watch asks SonarQube; defaults to SonarQube's Web API with SONAR_TOKEN when set. */
+  sonar?: SonarClient;
   /** Where the crew keeps and finds its lessons; without them it does not learn. */
   lessons?: CrewLessons;
   exec?: Exec;
@@ -127,14 +131,32 @@ function shiftLimit(maxFiles: number | undefined, processed: number, remainingMs
   return remainingMs <= 0 ? 'hours up' : undefined;
 }
 
-/** Pushes a lit file when asked to, then keeps the pace before the next file. */
+/** The SonarQube Watch, when it is on: it needs pushes, since SonarQube analyzes what reaches GitHub. */
+function createWatch(crew: Crew, options: NightOptions, sleep: (ms: number) => Promise<void>): SonarWatch | undefined {
+  const { sonar } = crew.config;
+  if (!sonar.enabled) {
+    return undefined;
+  }
+  if (!options.push) {
+    crew.log.line('sonar', 'SonarQube Watch is off: it needs --push');
+    return undefined;
+  }
+  const client = options.sonar ?? createSonarClient({ ...sonar, token: process.env.SONAR_TOKEN });
+  crew.log.line('sonar', `watching ${sonar.projectKey} on ${sonar.branch}: pushing every ${sonar.batchSize} lit files`);
+  return new SonarWatch(crew, client, { sleep });
+}
+
+/** Pushes a lit file when asked to (in batches when the Watch is on), then keeps the pace before the next file. */
 async function afterFile(
   crew: Crew,
   result: RecordResult,
   options: NightOptions,
   sleep: (ms: number) => Promise<void>,
+  watch: SonarWatch | undefined,
 ): Promise<void> {
-  if (result.status === 'lit' && options.push) {
+  if (watch) {
+    await watch.afterFile(result);
+  } else if (result.status === 'lit' && options.push) {
     await pushTarget(crew);
   }
   const paceSeconds = options.paceSeconds ?? 0;
@@ -165,6 +187,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const remainingMs = () => deadline - clock().getTime();
   log.line('crew', formatHeader(ledger));
   await sweepStaleTirion(crew);
+  const watch = createWatch(crew, options, sleep);
 
   let processed = 0;
   let breakMinutes = FIRST_BREAK_MINUTES;
@@ -174,6 +197,10 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     if (limit) {
       stopReason = limit;
       break;
+    }
+    // A file cut short by a crash keeps its work in the tree, which a fix job would reset: it goes first.
+    if (watch && file.status !== 'in_progress') {
+      await watch.betweenFiles();
     }
     const result = await processFile(crew, file);
     if (result.status === 'deferred') {
@@ -186,8 +213,9 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     processed += 1;
     breakMinutes = FIRST_BREAK_MINUTES;
     log.line('crew', formatProgress(ledger, file));
-    await afterFile(crew, result, options, sleep);
+    await afterFile(crew, result, options, sleep, watch);
   }
+  await watch?.endOfNight(remainingMs);
 
   const summary: NightSummary = { processed, stopReason, counts: summarize(ledger) };
   log.line('crew', formatFooter(summary, ledger.files.length));

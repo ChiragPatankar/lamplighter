@@ -8,5 +8,14 @@
     "enabled": true,
     "command": "BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --timeout 20000",
     "timeoutSeconds": 120
+  },
+  "sonar": {
+    "enabled": true,
+    "host": "https://sonarcloud.io",
+    "projectKey": "ChiragPatankar_ramda",
+    "branch": "master",
+    "batchSize": 8,
+    "analysisTimeoutMinutes": 20,
+    "maxFixAttempts": 1
   }
 }

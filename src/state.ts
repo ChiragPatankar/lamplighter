@@ -12,6 +12,69 @@ export interface RunInfo {
   resumedCount: number;
 }
 
+/** What SonarQube says about a migrated file: clean, open findings, findings Tirion fixed, or no analysis in time. */
+export type SonarStatus = 'clean' | 'issues' | 'fixed' | 'unanalyzed';
+
+/** One SonarQube finding on a file. */
+export interface SonarFinding {
+  rule: string;
+  severity: string;
+  /** Missing for a finding on the whole file. */
+  line?: number;
+  message: string;
+}
+
+/** The SonarQube Watch's record of one file. */
+export interface FileSonar {
+  status: SonarStatus;
+  /** The findings still open at the last analysis. */
+  issues: SonarFinding[];
+  /** Findings Tirion fixed tonight, as SonarQube reported them before the fix. */
+  fixed?: SonarFinding[];
+  /** Tirion's fix attempts so far, failed ones included. */
+  fixAttempts?: number;
+  /** The commit SonarQube analyzed. */
+  analyzedRevision?: string;
+  checkedAt: string;
+}
+
+/** Lit files (and fixes) pushed together, waiting for SonarQube's analysis of the push. */
+export interface SonarBatch {
+  number: number;
+  /** The commit pushed. */
+  sha: string;
+  /** The .ts paths to check once the push is analyzed. */
+  paths: string[];
+  pushedAt: string;
+  status: 'pending' | 'analyzed' | 'unanalyzed';
+  analyzedRevision?: string;
+  checkedAt?: string;
+}
+
+/** A commit waiting for the next push: a newly lit file, or a SonarQube fix to re-check. */
+export interface SonarQueued {
+  /** The ledger path (the .js name). */
+  path: string;
+  kind: 'lit' | 'fix';
+}
+
+/** Findings the Lamplighter hands to Tirion before the next new file. */
+export interface SonarFixJob {
+  /** The ledger path (the .js name). */
+  path: string;
+  issues: SonarFinding[];
+  /** HEAD when Tirion started, so a restart can tell whether the fix was already committed. */
+  startedFromSha?: string;
+}
+
+/** The SonarQube Watch's state, saved with the ledger so it survives a restart. */
+export interface SonarWatchState {
+  batches: SonarBatch[];
+  queued: SonarQueued[];
+  fixJobs: SonarFixJob[];
+  qualityGate?: { status: string; checkedAt: string };
+}
+
 export interface LedgerFile {
   path: string;
   status: FileStatus;
@@ -28,11 +91,15 @@ export interface LedgerFile {
   durationMs?: number;
   /** How many recalled lessons the last attempt's task carried. */
   lessonsUsed?: number;
+  /** The SonarQube Watch's verdict on the lit file. */
+  sonar?: FileSonar;
 }
 
 export interface Ledger {
   run: RunInfo;
   files: LedgerFile[];
+  /** Present once the SonarQube Watch has run. */
+  sonar?: SonarWatchState;
 }
 
 export type FileUpdate = Partial<Omit<LedgerFile, 'path'>>;
