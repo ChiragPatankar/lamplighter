@@ -1,12 +1,23 @@
 import type { Crew, InspectionResult, LamplightResult, RecordResult } from './crew.ts';
-import { combinedOutput, excerpt } from './exec.ts';
-import { commitAll, headMessage, headSha, isAncestor, push, resetWorkingTree, toTsPath } from './git.ts';
+import { type CommandResult, combinedOutput, excerpt } from './exec.ts';
+import { commitAll, headMessage, headSha, isAncestor, originUrl, pushToOrigin, resetWorkingTree, toTsPath } from './git.ts';
+import { createPullRequest, githubRepoOf, openPullRequests } from './github.ts';
 import { inspectFix } from './inspector.ts';
 import { parseTirionRun, runTirion, sweepStaleTirion } from './lamplighter.ts';
 import { learnFromFailure } from './lessons.ts';
 import { refreshMorningLedger } from './morning.ts';
-import type { SonarClient, SonarIssue } from './sonar.ts';
-import { type LedgerFile, saveLedger, type SonarBatch, type SonarFinding, type SonarFixJob, type SonarWatchState } from './state.ts';
+import { batchRange, planMerge } from './promotion.ts';
+import type { SonarClient, SonarIssue, SonarPullRequestAnalysis } from './sonar.ts';
+import {
+  type LedgerFile,
+  saveLedger,
+  type SonarBatch,
+  type SonarFinding,
+  type SonarFixJob,
+  type SonarMerge,
+  type SonarPullRequest,
+  type SonarWatchState,
+} from './state.ts';
 
 /** SonarQube is asked about pending batches at most this often. */
 export const POLL_INTERVAL_MS = 60_000;
@@ -72,20 +83,51 @@ export interface WatchOptions {
   sleep: (ms: number) => Promise<void>;
 }
 
+/** git's line for a push the remote refused, e.g. "! [rejected] abc -> main (fetch first)"; undefined when it could not reach it. */
+function refusal(output: string): string | undefined {
+  return output
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.includes('[rejected]') || line.includes('[remote rejected]'));
+}
+
+/** Why a push failed, without git's "To <remote URL>" lines and hints: the URL may hold a local path or a token. */
+function pushFailure(result: CommandResult): string {
+  const output = combinedOutput(result);
+  const said = output
+    .split('\n')
+    .filter((line) => !line.startsWith('To ') && !line.startsWith('hint:'))
+    .join('\n');
+  return refusal(output) ?? (excerpt(said, 200) || `git push exited with ${result.exitCode}`);
+}
+
 /**
- * The SonarQube Watch: pushes lit files in batches, waits (without idling the crew) for SonarQube's analysis of
- * each push, reads SonarQube's findings on exactly those files and hands them to Tirion to fix. Everything it must
- * not lose lives in the ledger, saved atomically, so a restart picks up where it stopped. Never throws.
+ * The SonarQube Watch: pushes lit files in batches to the work branch, keeps one pull request open from it into the
+ * main branch, waits (without idling the crew) for SonarQube's analysis of each push to the pull request, reads
+ * SonarQube's findings on exactly those files and hands them to Tirion to fix, and moves the main branch forward (a
+ * fast-forward) only over batches SonarQube has passed. Everything it must not lose lives in the ledger, saved
+ * atomically, so a restart picks up where it stopped. Never throws.
  */
 export class SonarWatch {
   private nextPollAt = 0;
   private backoffMs = POLL_INTERVAL_MS;
+  private nextGhAt = 0;
+  private ghBackoffMs = POLL_INTERVAL_MS;
+  /** origin's "owner/name" on GitHub; null when origin is not on GitHub, undefined until asked. */
+  private github: string | null | undefined;
+  /** Whether the pull request was found open (or opened) since the last push to the work branch. */
+  private pullRequestChecked = false;
+  /** Why the main branch waited when last asked, so the reason is logged once per change. */
+  private lastWaiting: string | undefined;
 
   constructor(
     private readonly crew: Crew,
     private readonly client: SonarClient,
     private readonly options: WatchOptions,
-  ) {}
+  ) {
+    const { branch, workBranch } = crew.config.sonar;
+    Object.assign(this.state, { branch, workBranch });
+  }
 
   private get state(): SonarWatchState {
     this.crew.ledger.sonar ??= { batches: [], queued: [], fixJobs: [] };
@@ -106,6 +148,11 @@ export class SonarWatch {
 
   private pending(): SonarBatch[] {
     return this.state.batches.filter((batch) => batch.status === 'pending');
+  }
+
+  /** Pending batches, and unanalyzed ones a later analysis of the pull request may still cover. */
+  private awaitingAnalysis(): SonarBatch[] {
+    return this.state.batches.filter((batch) => batch.status === 'pending' || batch.status === 'unanalyzed');
   }
 
   private fileFor(tsPath: string): LedgerFile | undefined {
@@ -139,10 +186,11 @@ export class SonarWatch {
     });
   }
 
-  /** Between files: checks pending batches (at most once a minute), then runs queued fix jobs. */
+  /** Between files: checks pending batches (at most once a minute), runs queued fix jobs, then merges what passed. */
   async betweenFiles(): Promise<void> {
     await this.safely('checking SonarQube', () => this.poll());
     await this.runFixJobs();
+    await this.safely('merging', () => this.promote());
   }
 
   /**
@@ -164,6 +212,10 @@ export class SonarWatch {
       if (pending === 0) {
         break;
       }
+      if (this.github === null) {
+        this.line(`leaving ${plural(pending, 'batch', 'batches')} unanalyzed: SonarQube analyzes the work branch only in a pull request`);
+        break;
+      }
       const left = remainingMs();
       if (left <= 0) {
         this.line(`time is up: leaving ${plural(pending, 'batch', 'batches')} for SonarQube to analyze before the next shift`);
@@ -175,6 +227,9 @@ export class SonarWatch {
       }
       await this.safely('checking SonarQube', () => this.poll());
     }
+    // A batch SonarQube did not analyze in time may be covered by now.
+    await this.safely('checking SonarQube', () => this.poll());
+    await this.safely('merging', () => this.promote());
     await this.recordQualityGate();
   }
 
@@ -193,10 +248,14 @@ export class SonarWatch {
       return;
     }
     const { exec, config } = this.crew;
+    const { workBranch } = config.sonar;
     const sha = await headSha(exec, config.repo);
-    const result = await push(exec, config.repo);
+    // Never forced: a work branch with commits this one lacks rejects the push.
+    const result = await pushToOrigin(exec, config.repo, `HEAD:refs/heads/${workBranch}`);
     if (result.exitCode !== 0) {
-      this.line(`push failed, will try again with the next batch: ${excerpt(combinedOutput(result), 200)}`);
+      const reason = pushFailure(result);
+      this.line(`push to ${workBranch} failed, the batch stays queued for the next push: ${reason}`);
+      this.crew.log.event('sonar', 'push_failed', { branch: workBranch, reason });
       return;
     }
     const paths = [...new Set(queued.map((entry) => toTsPath(entry.path)))];
@@ -205,8 +264,69 @@ export class SonarWatch {
     this.state.queued = [];
     this.save();
     this.nextPollAt = Math.max(this.nextPollAt, this.now() + POLL_INTERVAL_MS);
-    this.line(`pushed batch ${batch.number} (${plural(paths.length, 'file')}, ${sha.slice(0, 7)}); SonarQube will analyze it`);
-    this.crew.log.event('sonar', 'batch_pushed', { batch: batch.number, sha, paths });
+    this.line(`pushed batch ${batch.number} (${plural(paths.length, 'file')}, ${sha.slice(0, 7)}) to ${workBranch}; SonarQube will analyze it`);
+    this.crew.log.event('sonar', 'batch_pushed', { batch: batch.number, sha, paths, branch: workBranch });
+    this.pullRequestChecked = false;
+    await this.ensurePullRequest();
+  }
+
+  /** origin's GitHub repo; logs once why there is none, as nothing can then be analyzed or merged. */
+  private async githubRepo(): Promise<string | undefined> {
+    if (this.github === undefined) {
+      const remote = githubRepoOf(await originUrl(this.crew.exec, this.crew.config.repo));
+      this.github = 'repo' in remote ? remote.repo : null;
+      if ('refused' in remote) {
+        const { branch, workBranch } = this.crew.config.sonar;
+        this.line(`no pull request and no merging into ${branch} tonight: ${remote.refused}; the work stays on ${workBranch}`);
+        this.crew.log.event('sonar', 'merging_off', { reason: remote.refused });
+      }
+    }
+    return this.github ?? undefined;
+  }
+
+  /**
+   * Makes sure the work branch has an open pull request in origin's repo: the stored one while it is open, else an open
+   * one gh finds, else a new one. gh failing or missing is logged and tried again later, with a growing wait.
+   */
+  private async ensurePullRequest(): Promise<void> {
+    if (this.pullRequestChecked || this.state.batches.length === 0 || this.now() < this.nextGhAt) {
+      return;
+    }
+    const repo = await this.githubRepo();
+    if (!repo) {
+      return;
+    }
+    const { exec, config } = this.crew;
+    const { branch, workBranch } = config.sonar;
+    const target = { repo, base: branch, head: workBranch };
+    try {
+      const open = await openPullRequests(exec, config.ghBin, config.repo, target);
+      const stored = this.state.pullRequest;
+      if (stored?.repo === repo && !stored.mergedAt && open.includes(stored.number)) {
+        this.ghAnswered();
+        return;
+      }
+      // A merged or closed pull request is never reused, even while GitHub still lists it as open.
+      const reusable = open.filter((number) => !(stored?.mergedAt && stored.repo === repo && stored.number === number));
+      const found = reusable.length > 0 ? Math.max(...reusable) : undefined;
+      const number = found ?? (await createPullRequest(exec, config.ghBin, config.repo, target));
+      this.ghAnswered();
+      this.state.pullRequest = { repo, number, openedAt: this.crew.clock().toISOString() };
+      this.save();
+      const how = found === undefined ? 'opened' : 'found the open';
+      this.line(`${how} pull request #${number} from ${workBranch} into ${branch} in ${repo}; SonarQube analyzes it after every push`);
+      this.crew.log.event('sonar', 'pull_request', { number, repo, opened: found === undefined });
+    } catch (error) {
+      this.nextGhAt = this.now() + this.ghBackoffMs;
+      this.line(`gh could not find or open the pull request (${errorMessage(error)}); trying again in ${Math.round(this.ghBackoffMs / MINUTE_MS)} min`);
+      this.crew.log.event('sonar', 'gh_unavailable', { reason: errorMessage(error) });
+      this.ghBackoffMs = Math.min(LONGEST_BACKOFF_MS, this.ghBackoffMs * 2);
+    }
+  }
+
+  private ghAnswered(): void {
+    this.pullRequestChecked = true;
+    this.ghBackoffMs = POLL_INTERVAL_MS;
   }
 
   private unavailable(error: unknown): void {
@@ -216,13 +336,13 @@ export class SonarWatch {
     this.backoffMs = Math.min(LONGEST_BACKOFF_MS, this.backoffMs * 2);
   }
 
-  /** The newest analysis's revision; undefined when there is none yet or SonarQube cannot be asked. */
-  private async newestRevision(): Promise<string | undefined> {
+  /** The pull request's newest analysis; undefined when there is none yet or SonarQube cannot be asked. */
+  private async analysisOf(pullRequest: number): Promise<SonarPullRequestAnalysis | undefined> {
     try {
-      const [newest] = await this.client.latestAnalyses();
+      const analysis = await this.client.pullRequestAnalysis(pullRequest);
       this.nextPollAt = this.now() + POLL_INTERVAL_MS;
       this.backoffMs = POLL_INTERVAL_MS;
-      return newest?.revision;
+      return analysis;
     } catch (error) {
       this.unavailable(error);
       return undefined;
@@ -234,23 +354,67 @@ export class SonarWatch {
     return revision === batch.sha || isAncestor(this.crew.exec, this.crew.config.repo, batch.sha, revision);
   }
 
+  /**
+   * Asks SonarQube for the pull request's newest analysis and checks every batch it covers, pending or unanalyzed;
+   * the quality gate is read once, right after, for all of them. Pending batches past the time limit are unanalyzed.
+   */
   private async poll(): Promise<void> {
-    const pending = this.pending();
-    if (pending.length === 0 || this.now() < this.nextPollAt) {
+    const waiting = this.awaitingAnalysis();
+    if (waiting.length === 0 || this.now() < this.nextPollAt) {
       return;
     }
-    let revision = await this.newestRevision();
-    for (const batch of pending) {
-      let checked = false;
-      if (revision !== undefined && (await this.covers(batch, revision))) {
-        checked = await this.checkBatch(batch, revision);
+    await this.ensurePullRequest();
+    const stored = this.state.pullRequest;
+    const pullRequest = stored?.mergedAt ? undefined : stored;
+    const analysis = pullRequest ? await this.analysisOf(pullRequest.number) : undefined;
+    if (!pullRequest) {
+      this.nextPollAt = this.now() + POLL_INTERVAL_MS;
+    }
+    let revision = analysis?.revision;
+    let gate: { status?: string } | undefined;
+    let checked = 0;
+    for (const batch of waiting) {
+      let done = false;
+      if (pullRequest && analysis && revision !== undefined && (await this.covers(batch, revision))) {
+        gate ??= { status: await this.pullRequestGate(pullRequest, analysis) };
+        done = await this.checkBatch(batch, revision, pullRequest.number, gate.status);
         // SonarQube went away mid-poll: only the time limits apply to the rest.
-        revision = checked ? revision : undefined;
+        revision = done ? revision : undefined;
+        checked += done ? 1 : 0;
       }
-      if (!checked && this.timedOut(batch)) {
+      if (!done && batch.status === 'pending' && this.timedOut(batch)) {
         this.markUnanalyzed(batch);
       }
     }
+    if (checked > 0) {
+      await this.promote();
+      await refreshMorningLedger(this.crew);
+    }
+  }
+
+  /**
+   * The pull request's quality gate, read right after its analysis, or as SonarQube listed it with the analysis when
+   * it cannot be read; recorded on the ledger, and logged when first known or changed.
+   */
+  private async pullRequestGate(pullRequest: SonarPullRequest, analysis: SonarPullRequestAnalysis): Promise<string | undefined> {
+    let status: string | undefined;
+    try {
+      status = await this.client.qualityGate(pullRequest.number);
+    } catch (error) {
+      this.line(`could not read the quality gate of pull request #${pullRequest.number}: ${errorMessage(error)}`);
+      status = analysis.qualityGate;
+    }
+    if (status === undefined) {
+      return undefined;
+    }
+    const previous = pullRequest.qualityGate?.status;
+    pullRequest.qualityGate = { status, revision: analysis.revision, checkedAt: this.crew.clock().toISOString() };
+    this.save();
+    if (status !== previous) {
+      this.line(`quality gate on pull request #${pullRequest.number}: ${status}`);
+      this.crew.log.event('sonar', 'pull_request_gate', { pullRequest: pullRequest.number, status, ...(previous === undefined ? {} : { previous }) });
+    }
+    return status;
   }
 
   private timedOut(batch: SonarBatch): boolean {
@@ -273,11 +437,11 @@ export class SonarWatch {
     this.crew.log.event('sonar', 'batch_unanalyzed', { batch: batch.number, paths: batch.paths });
   }
 
-  /** Reads SonarQube's findings on the batch's files and judges each; false when SonarQube cannot be asked. */
-  private async checkBatch(batch: SonarBatch, revision: string): Promise<boolean> {
+  /** Reads SonarQube's findings on the batch's files in the pull request and judges each; false when SonarQube cannot be asked. */
+  private async checkBatch(batch: SonarBatch, revision: string, pullRequest: number, gate: string | undefined): Promise<boolean> {
     let issues: SonarIssue[];
     try {
-      issues = await this.client.openIssues(batch.paths);
+      issues = await this.client.openIssues(batch.paths, pullRequest);
     } catch (error) {
       this.unavailable(error);
       return false;
@@ -294,13 +458,91 @@ export class SonarWatch {
     }
     batch.status = 'analyzed';
     batch.analyzedRevision = revision;
+    batch.pullRequest = pullRequest;
     batch.checkedAt = this.crew.clock().toISOString();
+    if (gate === undefined) {
+      delete batch.pullRequestGate;
+    } else {
+      batch.pullRequestGate = gate;
+    }
     this.save();
     this.line(`batch ${batch.number} analyzed: ${this.describeTally(tally)}`);
-    this.crew.log.event('sonar', 'batch_analyzed', { batch: batch.number, revision, ...tally });
+    this.crew.log.event('sonar', 'batch_analyzed', { batch: batch.number, revision, pullRequest, ...tally });
+    return true;
+  }
+
+  /**
+   * Moves the main branch forward when the merge rule allows it (see planMerge), finishing first a merge a crash cut
+   * short; otherwise logs what keeps it waiting, once per change of reason.
+   */
+  private async promote(): Promise<void> {
+    if (this.state.batches.length === 0 || !(await this.githubRepo())) {
+      return;
+    }
+    if (!this.state.merging) {
+      const plan = planMerge(this.state, this.crew.ledger.files);
+      if (!plan.mergeable) {
+        this.waits(plan.blockers[0]?.reason);
+        return;
+      }
+      const startedAt = this.crew.clock().toISOString();
+      this.state.merging = { sha: plan.mergeable.sha, batches: plan.covers.map((batch) => batch.number), startedAt };
+      this.save();
+    }
+    await this.merge(this.state.merging);
+  }
+
+  private waits(reason: string | undefined): void {
+    if (reason !== undefined && reason !== this.lastWaiting) {
+      this.line(`${this.crew.config.sonar.branch} waits: ${reason}`);
+    }
+    this.lastWaiting = reason;
+  }
+
+  /** Pushes the merge's commit to the main branch as a fast-forward only; pushing a commit it already has changes nothing. */
+  private async merge(merge: SonarMerge): Promise<void> {
+    const { exec, config } = this.crew;
+    const { branch } = config.sonar;
+    const short = merge.sha.slice(0, 7);
+    const result = await pushToOrigin(exec, config.repo, `${merge.sha}:refs/heads/${branch}`);
+    const refused = result.exitCode === 0 ? undefined : refusal(combinedOutput(result));
+    if (result.exitCode !== 0 && refused === undefined) {
+      // Could not reach origin: the merge stays under way and is pushed again next time.
+      this.line(`could not push ${short} to ${branch}, trying again later: ${pushFailure(result)}`);
+      return;
+    }
+    const state = this.state;
+    delete state.merging;
+    const at = this.crew.clock().toISOString();
+    if (refused !== undefined) {
+      state.mergeRejected = { sha: merge.sha, at, reason: refused };
+      this.save();
+      this.line(`git refused to fast-forward ${branch} to ${short}, so nothing was merged; it needs a human, and is not tried again: ${refused}`);
+      this.crew.log.event('sonar', 'merge_rejected', { sha: merge.sha, branch, reason: refused });
+      await refreshMorningLedger(this.crew);
+      return;
+    }
+    const covers = state.batches.filter((batch) => merge.batches.includes(batch.number));
+    for (const batch of covers) {
+      Object.assign(batch, { status: 'merged', mergedAt: at, mergedSha: merge.sha });
+    }
+    delete state.mergeRejected;
+    // The work branch's head is the newest batch: once the main branch holds it, GitHub marks the pull request merged.
+    const pullRequest = state.pullRequest;
+    const whole = pullRequest !== undefined && !pullRequest.mergedAt && state.batches.at(-1)?.sha === merge.sha;
+    if (whole) {
+      pullRequest.mergedAt = at;
+    }
+    this.save();
+    this.lastWaiting = undefined;
+    const paths = [...new Set(covers.flatMap((batch) => batch.paths))];
+    this.line(`merged ${batchRange(covers)} (${plural(paths.length, 'file')}) into ${branch} at ${short}: SonarQube passed them`);
+    this.crew.log.event('sonar', 'batch_merged', { batches: covers.map((batch) => batch.number), sha: merge.sha, branch, files: paths.length, paths });
+    if (whole) {
+      this.line(`pull request #${pullRequest.number} is merged with all of it; the next push opens a new one`);
+    }
     await this.recordQualityGate();
     await refreshMorningLedger(this.crew);
-    return true;
   }
 
   private describeTally(tally: { clean: number; fixed: number; issues: number; findings: number }): string {

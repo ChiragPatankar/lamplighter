@@ -1,4 +1,5 @@
 import {
+  blockerText,
   briefingSourceText,
   findingText,
   formatClock,
@@ -7,6 +8,7 @@ import {
   headline,
   omegaSentence,
   patchCommand,
+  promotionSentence,
   type ReportModel,
   sonarNoteText,
   sonarSentence,
@@ -110,6 +112,37 @@ function sonarNotes(model: ReportModel): string[] {
   ];
 }
 
+/** What waits in the pull request and why, under "Needs a human"; nothing when everything reached the main branch. */
+function promotionNotes(model: ReportModel): string[] {
+  const promotion = model.sonar.promotion;
+  if (!promotion || (promotion.waiting === 0 && !promotion.rejected)) {
+    return [];
+  }
+  const where = promotion.pullRequest ? `[pull request #${promotion.pullRequest.number}](${promotion.pullRequest.url})` : 'the pull request';
+  const count = promotion.waiting === 1 ? '1 file is' : `${formatNumber(promotion.waiting)} files are`;
+  const lines = [
+    '',
+    `Waiting in ${where}: ${md(count)} on ${md(promotion.workBranch)}, not on ${md(promotion.branch)}. ` +
+      `To review them, run ${code(promotion.reviewCommand)} in ${code(model.repoLocation)}.`,
+  ];
+  if (promotion.blockers.length > 0) {
+    lines.push('', `${md(promotion.branch)} waits because:`, '', ...promotion.blockers.map((blocker) => `- ${md(blockerText(blocker))}`));
+  }
+  if (promotion.rejected) {
+    lines.push('', `${md(promotion.rejected)}. Someone else moved ${md(promotion.branch)}: it needs a human.`);
+  }
+  return lines;
+}
+
+function promotionLine(model: ReportModel): string[] {
+  const promotion = model.sonar.promotion;
+  if (!promotion) {
+    return [];
+  }
+  const link = promotion.pullRequest ? ` · [pull request #${promotion.pullRequest.number}](${promotion.pullRequest.url})` : '';
+  return ['', `**${md(promotionSentence(promotion))}**${link}`];
+}
+
 function sonar(model: ReportModel, offset: number): string[] {
   const { sonar: summary } = model;
   if (!summary.watched) {
@@ -162,6 +195,7 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     '```',
     '',
     ...stats(model),
+    ...promotionLine(model),
     '',
     '## The crew got better through the night',
     '',
@@ -171,6 +205,7 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     '',
     ...held(model),
     ...sonarNotes(model),
+    ...promotionNotes(model),
     '',
     '## SonarQube on the migrated files',
     '',

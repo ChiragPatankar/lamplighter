@@ -14,6 +14,7 @@ import {
   omegaSentence,
   patchCommand,
   plural,
+  promotionSentence,
   type ReportCurvePoint,
   type ReportFile,
   type ReportModel,
@@ -318,6 +319,47 @@ function statTilesHtml(model: ReportModel): string {
   return `<section class="tiles" aria-label="The night in numbers">${tiles.join('')}</section>`;
 }
 
+function pullRequestLink(model: ReportModel): string {
+  const pullRequest = model.sonar.promotion?.pullRequest;
+  return pullRequest ? `<a class="pr-link" href="${esc(pullRequest.url)}">pull request #${pullRequest.number}</a>` : 'the pull request';
+}
+
+/** "Merged into master: N files · Waiting in the pull request: M files", under the tiles. */
+function promotionLine(model: ReportModel): string {
+  const promotion = model.sonar.promotion;
+  if (!promotion) {
+    return '';
+  }
+  const link = promotion.pullRequest ? ` · ${pullRequestLink(model)}` : '';
+  return `<p class="promotion"><strong>${esc(promotionSentence(promotion))}</strong>${link}</p>`;
+}
+
+/** What waits in the pull request and why, under "Needs a human"; nothing when everything reached the main branch. */
+function promotionNotes(model: ReportModel): string {
+  const promotion = model.sonar.promotion;
+  if (!promotion || (promotion.waiting === 0 && !promotion.rejected)) {
+    return '';
+  }
+  const count = promotion.waiting === 1 ? '1 file is' : `${formatNumber(promotion.waiting)} files are`;
+  const parts = [
+    '<h3>Waiting in the pull request</h3>',
+    `<p>${count} on <code>${esc(promotion.workBranch)}</code>, not on <code>${esc(promotion.branch)}</code>: ${pullRequestLink(model)}. ` +
+      `To review them, run <code>${esc(promotion.reviewCommand)}</code> in <code>${esc(model.repoLocation)}</code>.</p>`,
+  ];
+  if (promotion.blockers.length > 0) {
+    const items = promotion.blockers.map((blocker) => {
+      const findings = blocker.findings.map((finding) => `<li>${esc(findingText(finding))}</li>`).join('');
+      const list = findings === '' ? '' : `<ul>${findings}</ul>`;
+      return `<li>${esc(blocker.reason)}${list}</li>`;
+    });
+    parts.push(`<p><code>${esc(promotion.branch)}</code> waits because:</p><ul class="sonar-notes">${items.join('')}</ul>`);
+  }
+  if (promotion.rejected) {
+    parts.push(`<p><span class="check">merge</span> ${esc(promotion.rejected)}. Someone else moved <code>${esc(promotion.branch)}</code>: it needs a human.</p>`);
+  }
+  return parts.join('');
+}
+
 function percent(rate: number): string {
   return `${Math.round(rate * 100)}%`;
 }
@@ -613,6 +655,9 @@ tr:last-child td{border-bottom:0}
 h3{margin:28px 0 12px;font-size:17px;font-weight:620}
 .sonar-notes{margin:0;padding:0 0 0 18px;display:grid;gap:10px}
 .sonar-notes ul{margin:4px 0 0;padding-left:18px;color:var(--muted);font-size:14px}
+.promotion{margin:16px 0 0;font-size:16px;color:var(--muted)}
+.promotion strong{color:var(--text)}
+.pr-link{color:var(--amber);text-underline-offset:3px}
 .gate{font-size:18px}
 .gate strong{color:var(--amber)}
 .gate .gate-error{color:var(--red)}
@@ -722,8 +767,9 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     `<p class="sub">${esc(subline(model))}</p>`,
     briefingBlock(model),
     statTilesHtml(model),
+    promotionLine(model),
     section('curve', 'The crew got better through the night', renderCurve(model.curve)),
-    section('held', 'Needs a human', heldTable(model) + sonarNotesList(model)),
+    section('held', 'Needs a human', heldTable(model) + sonarNotesList(model) + promotionNotes(model)),
     section('sonar', 'SonarQube on the migrated files', sonarBlock(model, offset)),
     section('lessons', 'Lessons learned tonight', lessonsList(model)),
     section('omega', 'Omega under the hood', `<p class="muted">${esc(omegaSentence(model.omega))}</p>`),

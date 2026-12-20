@@ -5,7 +5,7 @@ import { CITY_HEIGHT, CITY_WIDTH, escapeHtml, layoutCity, renderCurve, renderHtm
 import { escapeMarkdown, progressBar, renderMarkdown } from '../src/render-md.ts';
 import type { CityData } from '../src/city-data.ts';
 import type { FileStatus } from '../src/state.ts';
-import { at, externalUrls, SAMPLE_LESSONS, sampleInputs, sampleLedger } from './report-fixtures.ts';
+import { at, externalUrls, promotionLedger, SAMPLE_LESSONS, sampleInputs, sampleLedger } from './report-fixtures.ts';
 
 const EVIL_PATH = 'source/<img src=x onerror=alert(1)>.js';
 const EVIL_LESSON = '<script>alert("lesson")</script> & keep "quotes"';
@@ -161,6 +161,50 @@ test('the SonarQube tile, section and notes tell what SonarQube found on the mig
   assert.ok(markdown.includes('2 of 3 analyzed files clean (1 fixed overnight by Tirion) · 1 with findings · 0 not analyzed in time · 0 batches pushed'));
   assert.ok(markdown.includes('| `typescript:S1854` | 2 |'));
   assert.match(markdown, /\| \*\*Count\*\* \| \*\*3\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*3\*\* \| \*\*2\/3\*\* \|/);
+});
+
+test('both ledgers tell what reached the main branch and what waits in the pull request, and why, with no local path', () => {
+  const ledger = promotionLedger();
+  ledger.run.targetRepo = '/Users/someone/Desktop/night shift/ramda';
+  const model = buildReport(sampleInputs({ ledger, repo: repoIdentity(ledger.run.targetRepo, 'git@github.com:ramda/ramda.git', '/Users/someone/Desktop/night shift/lamplighter') }));
+  const html = renderHtml(model);
+
+  assert.ok(
+    html.includes(
+      '<p class="promotion"><strong>Merged into master: 1 file · Waiting in the pull request: 1 file</strong> · <a class="pr-link" href="https://github.com/ramda/ramda/pull/7">pull request #7</a></p>',
+    ),
+  );
+  const held = html.slice(html.indexOf('<section id="held"'), html.indexOf('<section id="sonar"'));
+  assert.ok(held.includes('<h3>Waiting in the pull request</h3>'));
+  assert.ok(held.includes('To review them, run <code>git log origin/master..origin/night-shift</code> in <code>../ramda</code>.'));
+  assert.ok(
+    held.includes(
+      '<li>source/internal/_isArray.ts has 1 SonarQube finding (left for a human)<ul><li>typescript:S1854 at line 3: Remove this useless assignment.</li></ul></li>',
+    ),
+  );
+  // Linked under the tiles and under "Needs a human": the only pull request link is the stored one.
+  assert.deepEqual([...new Set(externalUrls(html).filter((url) => url.includes('/pull/')))], ['https://github.com/ramda/ramda/pull/7']);
+
+  const markdown = renderMarkdown(model);
+  assert.ok(markdown.includes('**Merged into master: 1 file · Waiting in the pull request: 1 file** · [pull request #7](https://github.com/ramda/ramda/pull/7)'));
+  assert.ok(markdown.includes('To review them, run `git log origin/master..origin/night-shift` in `../ramda`.'));
+  assert.ok(markdown.includes('- source/internal/\\_isArray.ts has 1 SonarQube finding (left for a human): typescript:S1854 at line 3: Remove this useless assignment.'));
+  for (const output of [html, markdown]) {
+    assert.equal(output.includes('/Users/'), false);
+    assert.equal(output.includes('night shift'), false);
+  }
+});
+
+test('a fast-forward git refused is under "Needs a human" in both ledgers', () => {
+  const ledger = promotionLedger();
+  if (ledger.sonar) {
+    ledger.sonar.mergeRejected = { sha: 'bcd2345efa', at: at('01:40:00'), reason: '! [rejected] bcd2345 -> master (fetch first)' };
+  }
+  const model = buildReport(sampleInputs({ ledger }));
+  const text = 'git refused to fast-forward master to bcd2345: ! [rejected] bcd2345 -&gt; master (fetch first)';
+  assert.ok(renderHtml(model).includes(`<span class="check">merge</span> ${text}. Someone else moved <code>master</code>: it needs a human.</p>`));
+  assert.ok(renderMarkdown(model).includes('git refused to fast-forward master to bcd2345: ! \\[rejected\\] bcd2345 -\\> master (fetch first). Someone else moved master: it needs a human.'));
+  assert.ok(model.incidents.every((incident) => incident.kind !== 'sonar'));
 });
 
 test('a night without the Watch says so, in the tile and the section', () => {

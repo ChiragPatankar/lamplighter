@@ -126,6 +126,7 @@ function cityFile(model: ReportModel, file: ReportFile, district: number, offset
     sonar: citySonar(file.sonar),
     sonarText: sonarStatusText(file.sonar),
     findings: (file.sonar?.issues ?? []).map(findingText),
+    mergeText: file.merge ?? null,
     held: file.status === 'held' && held ? { check: held.check, detail: held.detail, patch: cityPatch(held, model.repoLocation) } : null,
     commit: file.commit ?? null,
     commitUrl: commitUrl(model.repoGithub, file.commit),

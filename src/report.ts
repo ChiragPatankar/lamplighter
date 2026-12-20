@@ -2,7 +2,9 @@ import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
 import type { Briefing } from './briefing.ts';
 import { STATUS_LABELS } from './city-data.ts';
 import { toTsPath } from './git.ts';
+import { pullRequestUrl } from './github.ts';
 import type { LearnedLesson } from './lessons.ts';
+import { mainBranchName, promotionStatus } from './promotion.ts';
 import {
   type CurvePoint,
   type FileStatus,
@@ -91,6 +93,8 @@ export interface ReportFile {
   commit?: string;
   /** What SonarQube said about the lit file; undefined when the Watch never checked it. */
   sonar?: ReportSonar;
+  /** "Merged into master" or "Waiting in the pull request: <reason>"; undefined when the file was not pushed. */
+  merge?: string;
 }
 
 export interface ReportSonar {
@@ -126,6 +130,34 @@ export interface SonarSummary {
   fixedByRule: { rule: string; count: number }[];
   qualityGate?: { status: string; checkedAt: string };
   notes: SonarNote[];
+  /** How far the night's work got: into the main branch, or waiting in the pull request; absent before the Watch merged. */
+  promotion?: ReportPromotion;
+}
+
+/** Something that keeps the main branch waiting, with the findings when it is a file. */
+export interface PromotionBlocker {
+  /** e.g. "source/T.ts has 1 SonarQube finding (left for a human)" or "the pull request's quality gate is ERROR". */
+  reason: string;
+  findings: SonarFinding[];
+}
+
+/** The main branch moves only over what SonarQube passed in the pull request; the rest waits there. */
+export interface ReportPromotion {
+  /** The main branch, e.g. "master". */
+  branch: string;
+  /** The branch the crew pushes to, e.g. "night-shift". */
+  workBranch: string;
+  /** Lit files merged into the main branch. */
+  merged: number;
+  /** Lit files pushed to the work branch, not merged yet. */
+  waiting: number;
+  /** Why they wait: each blocking file and its findings, or the gate; empty when nothing waits. */
+  blockers: PromotionBlocker[];
+  pullRequest?: { number: number; url: string };
+  /** What a human runs in the target repo to review what waits. */
+  reviewCommand: string;
+  /** A fast-forward of the main branch git refused, in words: it needs a human. */
+  rejected?: string;
 }
 
 export interface District {
@@ -315,7 +347,8 @@ function msSince(start: number, iso: string | undefined): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - start);
 }
 
-function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<string, number>>): ReportFile {
+function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<string, number>>, merge: ReadonlyMap<string, string>): ReportFile {
+  const mergeText = merge.get(toTsPath(file.path));
   return {
     path: file.path,
     status: file.status,
@@ -328,6 +361,50 @@ function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<stri
     durationMs: file.durationMs,
     commit: file.commit,
     ...(file.sonar ? { sonar: reportSonar(file.sonar) } : {}),
+    ...(file.status === 'lit' && mergeText ? { merge: mergeText } : {}),
+  };
+}
+
+/** Each pushed file's place in words, by .ts path: "Merged into master" or "Waiting in the pull request: <reason>". */
+export function mergeTexts(ledger: Ledger): Map<string, string> {
+  const texts = new Map<string, string>();
+  if (!ledger.sonar?.branch) {
+    return texts;
+  }
+  const status = promotionStatus(ledger.sonar, ledger.files);
+  for (const path of status.merged) {
+    texts.set(path, `Merged into ${ledger.sonar.branch}`);
+  }
+  for (const [path, reason] of status.waiting) {
+    texts.set(path, `Waiting in the pull request: ${reason}`);
+  }
+  return texts;
+}
+
+function issuesOf(ledger: Ledger, tsPath: string | undefined): SonarFinding[] {
+  return tsPath === undefined ? [] : (ledger.files.find((file) => toTsPath(file.path) === tsPath)?.sonar?.issues ?? []);
+}
+
+/** Merged and waiting files, why they wait, and where to look; undefined for a ledger the Watch never merged from. */
+export function reportPromotion(ledger: Ledger): ReportPromotion | undefined {
+  const state = ledger.sonar;
+  if (!state?.branch || !state.workBranch) {
+    return undefined;
+  }
+  const { merged, waiting, plan } = promotionStatus(state, ledger.files);
+  const reasons = plan.blockers.length > 0 ? plan.blockers : [...new Set(waiting.values())].map((reason) => ({ reason, path: undefined }));
+  const branch = mainBranchName(state);
+  const pullRequest = state.pullRequest;
+  const rejected = state.mergeRejected;
+  return {
+    branch,
+    workBranch: state.workBranch,
+    merged: merged.length,
+    waiting: waiting.size,
+    blockers: waiting.size === 0 ? [] : reasons.map(({ reason, path }) => ({ reason, findings: issuesOf(ledger, path) })),
+    ...(pullRequest ? { pullRequest: { number: pullRequest.number, url: pullRequestUrl(pullRequest.repo, pullRequest.number) } } : {}),
+    reviewCommand: `git log origin/${branch}..origin/${state.workBranch}`,
+    ...(rejected ? { rejected: `git refused to fast-forward ${branch} to ${rejected.sha.slice(0, 7)}: ${firstLine(rejected.reason)}` } : {}),
   };
 }
 
@@ -344,6 +421,7 @@ export function sonarSummary(ledger: Ledger): SonarSummary {
     rules.set(finding.rule, (rules.get(finding.rule) ?? 0) + 1);
   }
   const [clean, fixed, withIssues] = [count('clean'), count('fixed'), count('issues')];
+  const promotion = reportPromotion(ledger);
   return {
     watched: ledger.sonar !== undefined || checked.length > 0,
     analyzed: clean + fixed + withIssues,
@@ -357,6 +435,7 @@ export function sonarSummary(ledger: Ledger): SonarSummary {
     notes: checked
       .filter((file) => file.sonar?.status === 'issues')
       .map((file) => ({ path: toTsPath(file.path), issues: file.sonar?.issues ?? [], fixAttempts: file.sonar?.fixAttempts ?? 0 })),
+    ...(promotion ? { promotion } : {}),
   };
 }
 
@@ -474,6 +553,11 @@ const INCIDENTS: Record<string, [IncidentKind, Describe]> = {
       `SonarQube analyzed batch ${str(event, 'batch')}: ${num(event, 'clean') ?? 0} clean, ${num(event, 'fixed') ?? 0} fixed, ${num(event, 'issues') ?? 0} with findings`,
   ],
   batch_unanalyzed: ['sonar', (event) => `SonarQube did not analyze batch ${str(event, 'batch')} in time`],
+  batch_merged: [
+    'sonar',
+    (event) => `SonarQube passed ${plural(num(event, 'files') ?? 0, 'file')}: merged into ${str(event, 'branch')} at ${str(event, 'sha').slice(0, 7)}`,
+  ],
+  merge_rejected: ['sonar', (event) => `git refused to fast-forward ${str(event, 'branch')} to ${str(event, 'sha').slice(0, 7)}: it needs a human`],
 };
 
 /** The night's notable moments, oldest first. */
@@ -581,7 +665,8 @@ function omegaTraces(events: readonly NightEvent[], omega: OmegaTraces | undefin
 /** The Morning Ledger's content, from the ledger, the events and the lessons. */
 export function buildReport({ ledger, events, lessons, lines, now, repo, briefing, patches = {}, omega }: ReportInputs): ReportModel {
   const { start, end } = nightSpan(ledger, events);
-  const files = ledger.files.map((file) => reportFile(file, start, lines));
+  const merge = mergeTexts(ledger);
+  const files = ledger.files.map((file) => reportFile(file, start, lines, merge));
   const identity = repo ?? repoIdentity(ledger.run.targetRepo, undefined);
   return {
     runId: ledger.run.id,
@@ -719,6 +804,16 @@ export function sonarSentence(sonar: SonarSummary): string {
     `${formatNumber(sonar.unanalyzed)} not analyzed in time`,
     `${plural(sonar.batches, 'batch', 'batches')} pushed`,
   ].join(' · ');
+}
+
+/** "Merged into master: 24 files · Waiting in the pull request: 8 files" */
+export function promotionSentence(promotion: Pick<ReportPromotion, 'branch' | 'merged' | 'waiting'>): string {
+  return `Merged into ${promotion.branch}: ${plural(promotion.merged, 'file')} · Waiting in the pull request: ${plural(promotion.waiting, 'file')}`;
+}
+
+/** One blocker in words, with its findings: "source/T.ts has 1 SonarQube finding (left for a human): rule at line 3: …" */
+export function blockerText(blocker: PromotionBlocker): string {
+  return blocker.findings.length === 0 ? blocker.reason : `${blocker.reason}: ${blocker.findings.map(findingText).join('; ')}`;
 }
 
 /** The briefing's first sentence, short enough for the city's overlay card. */

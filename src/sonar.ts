@@ -8,6 +8,16 @@ export interface SonarAnalysis {
   revision: string;
 }
 
+/** SonarQube's newest analysis of one pull request: `revision` is the commit it analyzed. */
+export interface SonarPullRequestAnalysis {
+  /** The pull request's number, as SonarQube keys it. */
+  key: string;
+  date: string;
+  revision: string;
+  /** The gate SonarQube lists with the analysis, e.g. "OK"; undefined when it lists none. */
+  qualityGate?: string;
+}
+
 /** An open SonarQube finding, with the repo-relative path of its file. */
 export interface SonarIssue extends SonarFinding {
   path: string;
@@ -15,12 +25,14 @@ export interface SonarIssue extends SonarFinding {
 
 /** What the SonarQube Watch asks SonarQube; injectable so tests never touch the network. */
 export interface SonarClient {
-  /** The branch's latest analyses, newest first. */
+  /** The main branch's latest analyses, newest first. */
   latestAnalyses(): Promise<SonarAnalysis[]>;
-  /** Open findings on the given repo-relative paths. */
-  openIssues(paths: readonly string[]): Promise<SonarIssue[]>;
-  /** The branch's quality gate status, e.g. "OK", "ERROR" or "NONE". */
-  qualityGate(): Promise<string>;
+  /** The pull request's newest analysis; undefined when SonarQube has not analyzed it yet. */
+  pullRequestAnalysis(pullRequest: number): Promise<SonarPullRequestAnalysis | undefined>;
+  /** Open findings on the given repo-relative paths, in the pull request when given, else on the main branch. */
+  openIssues(paths: readonly string[], pullRequest?: number): Promise<SonarIssue[]>;
+  /** The quality gate status, e.g. "OK", "ERROR" or "NONE", of the pull request when given, else of the main branch. */
+  qualityGate(pullRequest?: number): Promise<string>;
 }
 
 /** SonarQube could not be asked: an HTTP error, a network failure, a timeout or an unreadable reply. */
@@ -80,6 +92,24 @@ export function parseAnalyses(body: unknown): SonarAnalysis[] {
   });
 }
 
+/**
+ * The analysis of pull request `pullRequest` in a project_pull_requests/list reply; undefined when it is not listed,
+ * or not analyzed yet. Old, closed pull requests are listed too: only the one asked for is read.
+ */
+export function parsePullRequestAnalysis(body: unknown, pullRequest: number): SonarPullRequestAnalysis | undefined {
+  const entry = list(body, 'pullRequests').find((candidate) => text(candidate.key) === String(pullRequest));
+  if (!entry) {
+    return undefined;
+  }
+  const { commit, status } = entry;
+  const revision = isObject(commit) ? text(commit.sha) : undefined;
+  if (!revision || !COMMIT_SHA.test(revision)) {
+    return undefined;
+  }
+  const qualityGate = isObject(status) ? text(status.qualityGateStatus) : undefined;
+  return { key: String(pullRequest), date: text(entry.analysisDate) ?? '', revision, ...(qualityGate ? { qualityGate } : {}) };
+}
+
 /** The findings in an issues/search reply whose component is a file of the project. */
 export function parseIssues(body: unknown, projectKey: string): SonarIssue[] {
   const prefix = `${projectKey}:`;
@@ -119,6 +149,11 @@ export function createSonarClient(options: SonarClientOptions): SonarClient {
     headers.Authorization = `Bearer ${token}`;
   }
 
+  /** Which code a request is about: the pull request, or the main branch. */
+  function where(pullRequest: number | undefined): Record<string, string> {
+    return pullRequest === undefined ? { branch } : { pullRequest: String(pullRequest) };
+  }
+
   async function getJson(path: string, params: Record<string, string>): Promise<unknown> {
     const url = new URL(path, host);
     for (const [key, value] of Object.entries(params)) {
@@ -145,17 +180,21 @@ export function createSonarClient(options: SonarClientOptions): SonarClient {
       const params = { project: projectKey, branch, ps: String(ANALYSIS_PAGE_SIZE) };
       return parseAnalyses(await getJson('/api/project_analyses/search', params));
     },
-    async openIssues(paths) {
+    async pullRequestAnalysis(pullRequest) {
+      // project_analyses/search ignores pullRequest; this list has each pull request's analyzed commit.
+      return parsePullRequestAnalysis(await getJson('/api/project_pull_requests/list', { project: projectKey }), pullRequest);
+    },
+    async openIssues(paths, pullRequest) {
       const issues: SonarIssue[] = [];
       for (const group of chunks(paths, ISSUE_PATHS_PER_REQUEST)) {
         const componentKeys = group.map((path) => `${projectKey}:${path}`).join(',');
-        const params = { componentKeys, branch, resolved: 'false', ps: String(ISSUE_PAGE_SIZE) };
+        const params = { componentKeys, ...where(pullRequest), resolved: 'false', ps: String(ISSUE_PAGE_SIZE) };
         issues.push(...parseIssues(await getJson('/api/issues/search', params), projectKey));
       }
       return issues;
     },
-    async qualityGate() {
-      return parseQualityGate(await getJson('/api/qualitygates/project_status', { projectKey, branch }));
+    async qualityGate(pullRequest) {
+      return parseQualityGate(await getJson('/api/qualitygates/project_status', { projectKey, ...where(pullRequest) }));
     },
   };
 }

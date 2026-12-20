@@ -37,6 +37,41 @@ export function sampleLedger(): Ledger {
   };
 }
 
+export const PROMOTION_FINDING = { rule: 'typescript:S1854', severity: 'MAJOR', line: 3, message: 'Remove this useless assignment.' };
+
+/**
+ * The sample night as the SonarQube Watch left it with a pull request: _curry1 merged into master, _isArray waiting
+ * in pull request #7 with a finding left for a human.
+ */
+export function promotionLedger(): Ledger {
+  const ledger = sampleLedger();
+  ledger.files[0].sonar = { status: 'clean', issues: [], checkedAt: at('00:40:00') };
+  ledger.files[1].sonar = { status: 'issues', issues: [PROMOTION_FINDING], fixAttempts: 1, checkedAt: at('01:30:00') };
+  ledger.sonar = {
+    batches: [
+      {
+        number: 1,
+        sha: 'abc1234def',
+        paths: ['source/internal/_curry1.ts'],
+        pushedAt: at('00:20:00'),
+        status: 'merged',
+        pullRequest: 7,
+        pullRequestGate: 'OK',
+        mergedAt: at('00:41:00'),
+        mergedSha: 'abc1234def',
+      },
+      { number: 2, sha: 'bcd2345efa', paths: ['source/internal/_isArray.ts'], pushedAt: at('01:21:00'), status: 'analyzed', pullRequest: 7, pullRequestGate: 'OK' },
+    ],
+    queued: [],
+    fixJobs: [],
+    qualityGate: { status: 'OK', checkedAt: at('00:42:00') },
+    branch: 'master',
+    workBranch: 'night-shift',
+    pullRequest: { repo: 'ramda/ramda', number: 7, openedAt: at('00:21:00') },
+  };
+  return ledger;
+}
+
 export const SAMPLE_EVENTS = [
   { at: at('00:00:00'), agent: 'surveyor', event: 'plan', fileCount: 6 },
   { at: at('00:01:00'), agent: 'lamplighter', event: 'lamplight', path: 'source/internal/_curry1.js', outcome: 'done', tokens: 1000 },

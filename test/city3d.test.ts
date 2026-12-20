@@ -4,7 +4,7 @@ import { type CityData, clockAt, statusAt } from '../src/city-data.ts';
 import { buildReport, repoIdentity } from '../src/report.ts';
 import { cityData, clientBundle, clientBundleBuilds, commitUrl, inlineScript, scriptJson, sonarStatusText } from '../src/render-city3d.ts';
 import { renderHtml } from '../src/render-html.ts';
-import { at, externalUrls, sampleInputs, sampleLedger } from './report-fixtures.ts';
+import { at, externalUrls, promotionLedger, sampleInputs, sampleLedger } from './report-fixtures.ts';
 
 const BREAKOUT = 'source/</script><script>alert(1)</script>\u2028.js';
 
@@ -76,6 +76,17 @@ test('every file carries what its window and info card need, SonarQube data pass
   assert.equal(map.status, 'in_progress');
   assert.equal(map.startedAt, 7_200_000);
   assert.equal(map.district, 1);
+});
+
+test("a lit window's card says whether the file is merged into the main branch or waits in the pull request, and why", () => {
+  const data = cityData(buildReport(sampleInputs({ ledger: promotionLedger() })), 0);
+  const [curry, isArray, add, , zip] = data.files;
+  assert.equal(curry.mergeText, 'Merged into master');
+  assert.equal(isArray.mergeText, 'Waiting in the pull request: source/internal/_isArray.ts has 1 SonarQube finding (left for a human)');
+  assert.equal(add.mergeText, null);
+  assert.equal(zip.mergeText, null);
+  assert.ok(cityData(buildReport(sampleInputs()), 0).files.every((file) => file.mergeText === null));
+  assert.ok(clientBundle().includes('Main branch'));
 });
 
 test('commit links go to GitHub only, and only for something that looks like a commit', () => {

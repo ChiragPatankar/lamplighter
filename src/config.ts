@@ -18,8 +18,10 @@ export interface SonarConfig {
   /** SonarQube's base URL, e.g. https://sonarcloud.io. */
   host: string;
   projectKey: string;
-  /** The branch SonarQube analyzes on every push. */
+  /** The main branch: it only moves forward, as a fast-forward, once SonarQube has passed what it would receive. */
   branch: string;
+  /** The branch the crew pushes its work to, opened as one pull request into `branch` for SonarQube to analyze. */
+  workBranch: string;
   /** Push once after this many newly lit files. */
   batchSize: number;
   /** A pushed batch with no analysis after this long counts as unanalyzed. */
@@ -41,6 +43,8 @@ export interface LamplighterConfig {
   test: string;
   /** Tirion binary; the LAMPLIGHTER_TIRION_BIN environment variable overrides it. */
   tirionBin: string;
+  /** GitHub's CLI, which opens the night's pull request; the LAMPLIGHTER_GH_BIN environment variable overrides it. */
+  ghBin: string;
   /** Attempts per file before it is held. */
   maxAttempts: number;
   /** Wall-clock limit for one Tirion run, in seconds. */
@@ -63,6 +67,7 @@ const DEFAULTS = {
   typecheck: 'npm run typecheck',
   test: "BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --reporter dot 'test/*.js'",
   tirionBin: 'tirion',
+  ghBin: 'gh',
   maxAttempts: 2,
   timeoutSeconds: 900,
   saboteur: {
@@ -76,13 +81,30 @@ const DEFAULTS = {
     host: 'https://sonarcloud.io',
     projectKey: 'ChiragPatankar_ramda',
     branch: 'master',
+    workBranch: 'night-shift',
     batchSize: 8,
     analysisTimeoutMinutes: 20,
     maxFixAttempts: 1,
   },
 };
 
-/** The sonar section merged over the defaults, with a usable host and positive whole numbers; otherwise this throws. */
+const BRANCH_CHARACTERS = /^[A-Za-z0-9._/-]+$/;
+
+/** Throws unless `value` is a branch name git and gh take as it is: no option, no `..`, only plain characters. */
+function checkBranch(value: unknown, key: string, configPath: string): void {
+  const usable =
+    typeof value === 'string' && value !== '' && BRANCH_CHARACTERS.test(value) && !value.includes('..') && !value.startsWith('-');
+  if (!usable) {
+    throw new TypeError(
+      `sonar.${key} must be a branch name of letters, digits, ".", "_", "/" and "-", without ".." and not starting with "-", in ${configPath}`,
+    );
+  }
+}
+
+/**
+ * The sonar section merged over the defaults, with a usable host, branch names and positive whole numbers; otherwise
+ * this throws.
+ */
 function sonarConfig(raw: Partial<SonarConfig> | undefined, configPath: string): SonarConfig {
   const sonar = { ...DEFAULTS.sonar, ...raw };
   let protocol: string;
@@ -93,6 +115,11 @@ function sonarConfig(raw: Partial<SonarConfig> | undefined, configPath: string):
   }
   if (protocol !== 'https:' && protocol !== 'http:') {
     throw new TypeError(`sonar.host must be an http(s) URL in ${configPath}, got "${String(sonar.host)}"`);
+  }
+  checkBranch(sonar.branch, 'branch', configPath);
+  checkBranch(sonar.workBranch, 'workBranch', configPath);
+  if (sonar.workBranch === sonar.branch) {
+    throw new TypeError(`sonar.workBranch must differ from sonar.branch in ${configPath}`);
   }
   for (const key of ['batchSize', 'analysisTimeoutMinutes'] as const) {
     if (!Number.isInteger(sonar[key]) || sonar[key] < 1) {
@@ -124,5 +151,6 @@ export function loadConfig(
     sonar: sonarConfig(raw.sonar, configPath),
     repo: resolveRepo(configPath, merged.repo),
     tirionBin: env.LAMPLIGHTER_TIRION_BIN ?? merged.tirionBin,
+    ghBin: env.LAMPLIGHTER_GH_BIN ?? merged.ghBin,
   };
 }

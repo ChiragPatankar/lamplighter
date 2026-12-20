@@ -38,7 +38,10 @@ export interface FileSonar {
   checkedAt: string;
 }
 
-/** Lit files (and fixes) pushed together, waiting for SonarQube's analysis of the push. */
+/**
+ * Lit files (and fixes) pushed together to the work branch, waiting for SonarQube's analysis of the pull request;
+ * `merged` once the main branch was moved forward to this batch's commit or a later one.
+ */
 export interface SonarBatch {
   number: number;
   /** The commit pushed. */
@@ -46,9 +49,45 @@ export interface SonarBatch {
   /** The .ts paths to check once the push is analyzed. */
   paths: string[];
   pushedAt: string;
-  status: 'pending' | 'analyzed' | 'unanalyzed';
+  status: 'pending' | 'analyzed' | 'unanalyzed' | 'merged';
   analyzedRevision?: string;
   checkedAt?: string;
+  /** The pull request whose analysis covered the batch. */
+  pullRequest?: number;
+  /** That pull request's quality gate, read right after the analysis; undefined when SonarQube could not give it. */
+  pullRequestGate?: string;
+  /** When the main branch was moved forward over this batch, and to which commit. */
+  mergedAt?: string;
+  mergedSha?: string;
+}
+
+/** The night's pull request from the work branch into the main branch, in origin's GitHub repo. */
+export interface SonarPullRequest {
+  /** "owner/name" of origin on GitHub. */
+  repo: string;
+  number: number;
+  /** When the Watch opened it, or found it open. */
+  openedAt: string;
+  /** The quality gate of its newest analysis the Watch read. */
+  qualityGate?: { status: string; revision: string; checkedAt: string };
+  /** When the main branch reached its head, so GitHub marked it merged: it is never reused. */
+  mergedAt?: string;
+}
+
+/** A merge decided and saved before its push, so a crash between the push and the next save finishes the same one. */
+export interface SonarMerge {
+  /** The commit the main branch moves to. */
+  sha: string;
+  /** The numbers of the batches it covers. */
+  batches: number[];
+  startedAt: string;
+}
+
+/** A fast-forward of the main branch that git refused (someone else moved it): a human has to look. */
+export interface SonarMergeRejection {
+  sha: string;
+  at: string;
+  reason: string;
 }
 
 /** A commit waiting for the next push: a newly lit file, or a SonarQube fix to re-check. */
@@ -72,7 +111,16 @@ export interface SonarWatchState {
   batches: SonarBatch[];
   queued: SonarQueued[];
   fixJobs: SonarFixJob[];
+  /** The main branch's quality gate. */
   qualityGate?: { status: string; checkedAt: string };
+  /** The main branch (the merge target) and the work branch, as the Watch used them. */
+  branch?: string;
+  workBranch?: string;
+  pullRequest?: SonarPullRequest;
+  /** A merge under way: saved before the push, cleared once the push's outcome is saved. */
+  merging?: SonarMerge;
+  /** The last fast-forward of the main branch that was refused; cleared by the next one that goes through. */
+  mergeRejected?: SonarMergeRejection;
 }
 
 export interface LedgerFile {

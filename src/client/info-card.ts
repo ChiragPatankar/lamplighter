@@ -25,6 +25,9 @@ function details(file: CityFile, data: CityData): HTMLElement {
   add('Took', file.durationText);
   add('Saboteur', file.sabotage ?? 'not attacked');
   add('SonarQube', sonar(file));
+  if (file.mergeText) {
+    add('Main branch', file.mergeText);
+  }
   add('Lessons used', String(file.lessonsUsed));
   add('District', data.districts[file.district]?.name ?? 'unknown');
   if (file.held) {

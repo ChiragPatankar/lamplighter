@@ -30,6 +30,24 @@ export interface CurveEnd {
   firstAttemptLit: number;
 }
 
+/** How far the night's work got: merged into the main branch, or waiting in the pull request, and why. */
+export interface MergeFacts {
+  branch: string;
+  merged: number;
+  waiting: number;
+  /** Why the main branch waits; absent when nothing waits. */
+  reason?: string;
+}
+
+function mergeFacts(model: ReportModel): MergeFacts | undefined {
+  const promotion = model.sonar.promotion;
+  if (!promotion) {
+    return undefined;
+  }
+  const reason = promotion.rejected ?? promotion.blockers[0]?.reason;
+  return { branch: promotion.branch, merged: promotion.merged, waiting: promotion.waiting, ...(reason && promotion.waiting > 0 ? { reason } : {}) };
+}
+
 /** Everything the briefing may say, gathered from the report model without any model call. */
 export interface BriefingFacts {
   total: number;
@@ -42,7 +60,7 @@ export interface BriefingFacts {
   hours: number;
   restarts: number;
   saboteur: { survived: number; broke: number; unchallenged: number };
-  sonar: { watched: boolean; found: number; fixed: number; qualityGate?: string };
+  sonar: { watched: boolean; found: number; fixed: number; qualityGate?: string; merge?: MergeFacts };
   lessons: number;
   /** Held files by the check that stopped them, most first. */
   heldBy: HeldGroup[];
@@ -94,6 +112,7 @@ export function gatherFacts(model: ReportModel): BriefingFacts {
   const sabotaged = (verdict: string) => files.filter((file) => file.sabotage === verdict).length;
   const fixed = files.reduce((sum, file) => sum + (file.sonar?.fixed.length ?? 0), 0);
   const open = files.reduce((sum, file) => sum + (file.sonar?.issues.length ?? 0), 0);
+  const merge = mergeFacts(model);
   return {
     total: model.total,
     lit: counts.lit,
@@ -108,6 +127,7 @@ export function gatherFacts(model: ReportModel): BriefingFacts {
       found: fixed + open,
       fixed,
       ...(model.sonar.qualityGate ? { qualityGate: model.sonar.qualityGate.status } : {}),
+      ...(merge ? { merge } : {}),
     },
     lessons: model.lessons.length,
     heldBy: heldGroups(model),
@@ -120,7 +140,13 @@ function sonarFact({ sonar }: BriefingFacts): string {
     return 'SonarQube: the Watch was off tonight.';
   }
   const gate = sonar.qualityGate ? `quality gate ${sonar.qualityGate}` : 'quality gate not read';
-  return `SonarQube: ${sonar.found} findings on migrated files, ${sonar.fixed} of them fixed overnight by Tirion; ${gate}.`;
+  const found = `SonarQube: ${sonar.found} findings on migrated files, ${sonar.fixed} of them fixed overnight by Tirion; ${gate}.`;
+  const merge = sonar.merge;
+  if (!merge) {
+    return found;
+  }
+  const why = merge.reason ? `, because ${merge.reason}` : '';
+  return `${found}\nFiles merged into ${merge.branch} after SonarQube passed them: ${merge.merged}. Files waiting in the pull request: ${merge.waiting}${why}.`;
 }
 
 /** The facts as the agent reads them, one per line. */
@@ -158,7 +184,19 @@ function sabotageAndSonar(facts: BriefingFacts): string {
     return `${sabotage}; the SonarQube Watch was off.`;
   }
   const gate = facts.sonar.qualityGate ? `, and the quality gate is ${facts.sonar.qualityGate}` : '';
-  return `${sabotage}, and SonarQube found ${plural(facts.sonar.found, 'finding')} on migrated files, ${facts.sonar.fixed} fixed by Tirion${gate}.`;
+  const merge = facts.sonar.merge;
+  const sonar = `${sabotage}, and SonarQube found ${plural(facts.sonar.found, 'finding')} on migrated files, ${facts.sonar.fixed} fixed by Tirion${gate}.`;
+  return merge ? `${sonar} ${mergeSentence(merge)}` : sonar;
+}
+
+/** "3 files reached master; 2 files wait in the pull request, because source/b.ts has 1 SonarQube finding (left for a human)." */
+function mergeSentence(merge: MergeFacts): string {
+  const reached = `${plural(merge.merged, 'file')} reached ${merge.branch}`;
+  if (merge.waiting === 0) {
+    return `${reached} once SonarQube passed them.`;
+  }
+  const why = merge.reason ? `, because ${merge.reason}` : '';
+  return `${reached}; ${plural(merge.waiting, 'file')} ${merge.waiting === 1 ? 'waits' : 'wait'} in the pull request${why}.`;
 }
 
 function learned(facts: BriefingFacts): string {

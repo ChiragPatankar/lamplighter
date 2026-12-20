@@ -18,7 +18,7 @@ import { buildReport } from '../src/report.ts';
 import { renderHtml } from '../src/render-html.ts';
 import { renderMarkdown } from '../src/render-md.ts';
 import { saveLedger } from '../src/state.ts';
-import { at, sampleInputs, sampleLedger } from './report-fixtures.ts';
+import { at, PROMOTION_FINDING, promotionLedger, sampleInputs, sampleLedger } from './report-fixtures.ts';
 import { tempDir } from './helpers.ts';
 
 const NOW = new Date(at('02:30:00'));
@@ -60,6 +60,36 @@ test('the facts are gathered from the report model alone, the same every time', 
   assert.ok(text.includes('Files: 2 lit, 2 held for a human, 0 deferred, 2 not reached yet, of 6 planned.'));
   assert.ok(text.includes('- saboteur: 1 (e.g. source/add.js)'));
   assert.ok(text.includes('first-attempt success was 100% in hour 1 (1 of 1 files) and 0% in hour 2 (0 of 3 files)'));
+});
+
+test('the facts, their numbers check and the template tell what reached the main branch and what waits, and why', () => {
+  const model = buildReport(sampleInputs({ ledger: promotionLedger() }));
+  const reason = 'source/internal/_isArray.ts has 1 SonarQube finding (left for a human)';
+  assert.deepEqual(model.sonar.promotion, {
+    branch: 'master',
+    workBranch: 'night-shift',
+    merged: 1,
+    waiting: 1,
+    blockers: [{ reason, findings: [PROMOTION_FINDING] }],
+    pullRequest: { number: 7, url: 'https://github.com/ramda/ramda/pull/7' },
+    reviewCommand: 'git log origin/master..origin/night-shift',
+  });
+
+  const facts = gatherFacts(model);
+  assert.deepEqual(facts.sonar, { watched: true, found: 1, fixed: 0, qualityGate: 'OK', merge: { branch: 'master', merged: 1, waiting: 1, reason } });
+  assert.ok(factsText(facts).includes(`Files merged into master after SonarQube passed them: 1. Files waiting in the pull request: 1, because ${reason}.`));
+  const template = templateBriefing(facts);
+  assert.ok(template.includes(`1 file reached master; 1 file waits in the pull request, because ${reason}.`), template);
+  assert.equal(briefingProblem(template, facts), undefined);
+  assert.equal(briefingProblem('The crew merged 7 files into master.', facts), 'numbers not in the facts: 7');
+
+  // Everything merged: nothing waits, so no reason is given.
+  const ledger = promotionLedger();
+  ledger.files[1].sonar = { status: 'clean', issues: [], checkedAt: at('01:30:00') };
+  Object.assign(ledger.sonar?.batches[1] ?? {}, { status: 'merged', mergedAt: at('01:31:00'), mergedSha: 'bcd2345efa' });
+  const done = gatherFacts(buildReport(sampleInputs({ ledger })));
+  assert.deepEqual(done.sonar.merge, { branch: 'master', merged: 2, waiting: 0 });
+  assert.ok(templateBriefing(done).includes('2 files reached master once SonarQube passed them.'));
 });
 
 test('the numbers check accepts the facts and rejects any number the facts do not hold', () => {

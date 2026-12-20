@@ -48,6 +48,8 @@ export interface CityFile {
   sonarText: string;
   /** The open findings, one line each. */
   findings: string[];
+  /** "Merged into master" or "Waiting in the pull request: <reason>"; null when the file was not pushed. */
+  mergeText: string | null;
   /** Why a held file was held, and Tirion's last attempt at it when one was kept. */
   held: { check: string; detail: string; patch: CityPatch | null } | null;
   commit: string | null;

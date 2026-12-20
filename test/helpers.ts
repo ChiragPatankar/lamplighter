@@ -60,6 +60,89 @@ export function withOrigin(repo: string): string {
   return origin;
 }
 
+/** The GitHub repo a GitHub-like origin names. */
+export const GITHUB_REPO = 'night/ramda';
+
+/**
+ * Gives the repo a bare origin whose URL names a GitHub repo (as `git remote get-url origin` shows it) while pushes
+ * go to the bare repo, through origin's push URL; returns the bare repo's path.
+ */
+export function withGithubOrigin(repo: string): string {
+  const origin = withOrigin(repo);
+  git(repo, 'remote', 'set-url', 'origin', `https://github.com/${GITHUB_REPO}.git`);
+  git(repo, 'config', 'remote.origin.pushurl', origin);
+  return origin;
+}
+
+export interface FakeGh {
+  bin: string;
+  /** One JSON line per call: gh's arguments. */
+  callsFile: string;
+  /** The pull requests it opened, as JSON. */
+  stateFile: string;
+}
+
+export interface FakeGhOptions {
+  /** This many first calls fail, as without a network. */
+  failures?: number;
+}
+
+/**
+ * A stand-in for GitHub's CLI over a bare origin: `pr create` opens a pull request and prints its URL, `pr list`
+ * prints the open ones from a head branch. Like GitHub, a pull request whose base holds its head is merged.
+ */
+export function fakeGh(dir: string, origin: string, options: FakeGhOptions = {}): FakeGh {
+  const bin = join(dir, 'fake-gh.mjs');
+  const callsFile = join(dir, 'gh-calls.jsonl');
+  const stateFile = join(dir, 'gh-state.json');
+  const script = `#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(args) + '\\n');
+const file = ${JSON.stringify(stateFile)};
+const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { failures: ${options.failures ?? 0}, next: 1, pullRequests: [] };
+const save = () => writeFileSync(file, JSON.stringify(state, null, 2));
+if (state.failures > 0) {
+  state.failures -= 1;
+  save();
+  process.stderr.write('error connecting to api.github.com\\n');
+  process.exit(1);
+}
+const flag = (name) => args[args.indexOf(name) + 1];
+const holds = (base, head) => {
+  try {
+    execFileSync(${JSON.stringify(GIT)}, ['merge-base', '--is-ancestor', 'refs/heads/' + head, 'refs/heads/' + base], { cwd: ${JSON.stringify(origin)}, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+for (const pr of state.pullRequests) {
+  if (pr.state === 'OPEN' && holds(pr.base, pr.head)) {
+    pr.state = 'MERGED';
+  }
+}
+if (args[0] === 'pr' && args[1] === 'list') {
+  save();
+  const open = state.pullRequests.filter((pr) => pr.state === 'OPEN' && pr.repo === flag('--repo') && pr.head === flag('--head'));
+  process.stdout.write(JSON.stringify(open.map((pr) => ({ number: pr.number }))) + '\\n');
+} else if (args[0] === 'pr' && args[1] === 'create') {
+  const pr = { number: state.next, repo: flag('--repo'), base: flag('--base'), head: flag('--head'), state: 'OPEN' };
+  state.next += 1;
+  state.pullRequests.push(pr);
+  save();
+  process.stdout.write('https://github.com/' + pr.repo + '/pull/' + pr.number + '\\n');
+} else {
+  process.stderr.write('unknown command: ' + args.join(' ') + '\\n');
+  process.exit(2);
+}
+`;
+  writeFileSync(bin, script);
+  chmodSync(bin, 0o755);
+  return { bin, callsFile, stateFile };
+}
+
 export function commitSubjects(repo: string): string[] {
   return git(repo, 'log', '--format=%s').split('\n');
 }
@@ -72,6 +155,7 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
     typecheck: 'true',
     test: 'true',
     tirionBin: 'tirion',
+    ghBin: 'gh',
     maxAttempts: 2,
     timeoutSeconds: 60,
     // Off unless a test turns it on; a fake Saboteur's tests are plain Node scripts.
@@ -81,6 +165,7 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
       host: 'https://sonar.invalid',
       projectKey: 'night_ramda',
       branch: 'main',
+      workBranch: 'night-shift',
       batchSize: 8,
       analysisTimeoutMinutes: 20,
       maxFixAttempts: 1,

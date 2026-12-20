@@ -107,3 +107,14 @@ export async function isAncestor(exec: Exec, repo: string, ancestor: string, des
 export async function push(exec: Exec, repo: string): Promise<CommandResult> {
   return git(exec, repo, ['push']);
 }
+
+/** `git push origin <refspec>`, never forced: a push that is not a fast-forward is rejected by git. */
+export async function pushToOrigin(exec: Exec, repo: string, refspec: string): Promise<CommandResult> {
+  return git(exec, repo, ['push', 'origin', refspec]);
+}
+
+/** The origin remote's URL; undefined when there is none or git cannot say. */
+export async function originUrl(exec: Exec, repo: string): Promise<string | undefined> {
+  const result = await git(exec, repo, ['remote', 'get-url', 'origin']);
+  return result.exitCode === 0 ? result.stdout.trim() : undefined;
+}

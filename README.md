@@ -21,7 +21,7 @@ Built for the [Night Shift hackathon](https://wemakedevs.org/hackathons/nightshi
 | **Lamplighter** | Runs Tirion headless to migrate one file, and to fix SonarQube's findings on it |
 | **Inspector** | Type check, tests, no suppressions: checks every migration and every SonarQube fix |
 | **Saboteur** | Tries to prove the old and new file behave differently |
-| **SonarQube Watch** | Pushes lit files in batches, reads SonarQube's findings on exactly those files, and hands them back to Tirion |
+| **SonarQube Watch** | Pushes lit files in batches to a work branch and its pull request, reads SonarQube's findings on exactly those files, hands them back to Tirion, and moves the main branch forward only over what SonarQube passed |
 | **Night Clerk** | Saves checkpoints, commits, keeps held files' last attempts as patches, records lessons, writes the dawn briefing and the Morning Ledger |
 
 ## How it works
@@ -29,7 +29,7 @@ Built for the [Night Shift hackathon](https://wemakedevs.org/hackathons/nightshi
 1. The **Surveyor** plans the night: every `.js` file under `include`, leaves first, so a file is migrated after the files it imports.
 2. For each file, an Omega workflow runs four steps, checkpointed after each one: the **Lamplighter** runs Tirion headless to migrate it, the **Inspector** checks the result, the **Saboteur** attacks it with property tests (old vs new), and the **Night Clerk** commits it (lit) or resets the tree (retry, then held).
 3. A failure teaches the Night Clerk a lesson, kept in Omega memory; later files are given the lessons that match them.
-4. With `--push`, the **SonarQube Watch** pushes in batches and hands SonarQube's findings back to Tirion.
+4. With `--push`, the **SonarQube Watch** pushes in batches to a work branch, opened as one pull request that SonarQube analyzes, hands SonarQube's findings back to Tirion, and moves the main branch forward only once SonarQube has passed the work.
 5. Pull the plug at any point: the ledger and checkpoints are written atomically, and the next start resumes the file in flight at the step it was on.
 6. When the shift ends normally, the Night Clerk writes the dawn briefing, and the Morning Ledger (`runs/morning-ledger.html` and `.md`) shows the night.
 
@@ -55,24 +55,26 @@ The night log (`runs/night-shift.log`) and `runs/events.jsonl` are meant to be p
 
 ## The SonarQube Watch
 
-Tirion writes, SonarQube checks, Tirion fixes. The target repo is connected to SonarQube Cloud with automatic analysis, so every push to GitHub is analyzed within minutes. With `--push`, the Watch closes that loop overnight:
+Tirion writes every change, SonarQube checks it, Tirion fixes what SonarQube finds, and nothing reaches the main branch until SonarQube has passed it. The night's work goes to a work branch (`workBranch`, `night-shift` by default), opened as one pull request into the main branch (`branch`) in origin's GitHub repo. SonarQube Cloud's automatic analysis analyzes a pull request within seconds of its opening and after every push to it (it does not analyze plain branches). With `--push`, the Watch closes that loop overnight:
 
-1. After every `batchSize` newly lit files (and at the end of the night) the crew pushes once, and records the batch (pushed commit, migrated `.ts` paths, time) in the ledger.
-2. The crew does not wait: between files, the Watch asks SonarQube (at most once a minute) for the branch's newest analysis. A batch counts as analyzed once that analysis is of its commit or a later one (SonarQube may skip pushes). After `analysisTimeoutMinutes` its files are marked `unanalyzed`.
-3. For an analyzed batch it reads SonarQube's open findings on exactly the batch's files, records each file as `clean` or `issues` in the ledger, and records the quality gate.
-4. A file with findings gets a fix job, run before the next new file: Tirion gets the file and SonarQube's exact findings (rule, line, message) and fixes them without changing behaviour and without any suppression. The Inspector checks the fix (only that file changed, no `NOSONAR` or `@ts-ignore`, typecheck, tests) and the Night Clerk commits it as `lamplighter: fix SonarQube findings in <path>`.
-5. The fix goes out with the next batch and is checked again: findings gone means `fixed`; still there after `maxFixAttempts` means the file stays lit, with a SonarQube note under "Needs a human". A failed fix also teaches the crew a lesson, so later files avoid the finding.
+1. After every `batchSize` newly lit files (and at the end of the night) the crew pushes once, to the work branch (`git push origin HEAD:refs/heads/<workBranch>`, never forced), and records the batch (pushed commit, migrated `.ts` paths, time) in the ledger. A rejected push is logged with git's reason, and the batch waits for the next push.
+2. After a push, the Watch makes sure the pull request is open: it reuses the open one `gh pr list` finds (after a restart, or from an earlier night) or opens one with `gh pr create`, always in origin's repo, never upstream. Its number is kept in the ledger. `gh` failing or missing is logged and tried again later; an origin that is not on github.com turns merging off for the night, saying why.
+3. The crew does not wait: between files, the Watch asks SonarQube (at most once a minute) for the pull request's newest analysis. A batch counts as analyzed once that analysis is of its commit or a later one (SonarQube may skip pushes). After `analysisTimeoutMinutes` its files are marked `unanalyzed`, until a later analysis covers them.
+4. For an analyzed batch it reads SonarQube's open findings on exactly the batch's files in the pull request, records each file as `clean` or `issues` in the ledger, and records the pull request's quality gate.
+5. A file with findings gets a fix job, run before the next new file: Tirion gets the file and SonarQube's exact findings (rule, line, message) and fixes them without changing behaviour and without any suppression. The Inspector checks the fix (only that file changed, no `NOSONAR` or `@ts-ignore`, typecheck, tests) and the Night Clerk commits it as `lamplighter: fix SonarQube findings in <path>`.
+6. The fix goes out with the next batch and is checked again: findings gone means `fixed`; still there after `maxFixAttempts` means the file stays lit, with a SonarQube note under "Needs a human". A failed fix also teaches the crew a lesson, so later files avoid the finding.
+7. The merge: after every check, and at the end of the night, the newest analyzed batch may go to the main branch only if the pull request's quality gate is `OK`, no file in it or an earlier batch has open findings (with a fix queued, a fix not analyzed again yet, or left for a human), and no earlier batch still waits for an analysis. Then the Watch pushes that batch's commit to the main branch as a fast-forward only (`git push origin <sha>:refs/heads/<branch>`), and logs e.g. `merged batches 3–5 (24 files) into master at abc1234: SonarQube passed them`. Otherwise it logs, once per change, why the main branch waits. A file left for a human keeps every later batch in the pull request; a fast-forward git refuses (someone else moved the main branch) is not tried again, and is left for a human. Once the main branch holds the pull request's head, GitHub marks it merged, and the next push opens a new one.
 
-Pending batches and queued fixes live in the ledger, written atomically, so a restart carries on without pushing or fixing anything twice. SonarQube being unreachable (an HTTP error, a network failure, a timeout) is logged and retried later with a growing wait; it never stops the shift. Without `--push` the Watch is off (SonarQube only sees what is pushed); `--no-sonar` turns it off and goes back to a push after every lit file.
+Pending batches, queued fixes, the pull request and a merge under way live in the ledger, written atomically, so a restart carries on without pushing, fixing or merging anything twice, and never merges anything SonarQube has not passed. SonarQube being unreachable (an HTTP error, a network failure, a timeout) is logged and retried later with a growing wait; it never stops the shift. Without `--push` the Watch is off (SonarQube only sees what is pushed). `--no-sonar` turns it off and goes back to the ungated mode: a plain `git push` after every lit file, straight to the branch the target repo has checked out, with no SonarQube check before it.
 
 Settings live in the `sonar` section of `lamplighter.config.json`:
 
 ```json
 "sonar": { "enabled": true, "host": "https://sonarcloud.io", "projectKey": "ChiragPatankar_ramda", "branch": "master",
-           "batchSize": 8, "analysisTimeoutMinutes": 20, "maxFixAttempts": 1 }
+           "workBranch": "night-shift", "batchSize": 8, "analysisTimeoutMinutes": 20, "maxFixAttempts": 1 }
 ```
 
-The project is public, so no token is needed; when `SONAR_TOKEN` is set (for example in `.env`), it is sent as a bearer token and never logged. The Morning Ledger shows a "SonarQube clean" tile, the findings fixed overnight by rule, the quality gate, and each file's SonarQube status.
+`branch` is the main branch, where merges go; `workBranch` must be another plain branch name (letters, digits, `.`, `_`, `/`, `-`; no `..`, not starting with `-`). The project is public, so no token is needed; when `SONAR_TOKEN` is set (for example in `.env`), it is sent as a bearer token and never logged. The Morning Ledger shows a "SonarQube clean" tile, "Merged into master: N files · Waiting in the pull request: M files" with a link to the pull request, why anything waits (and `git log origin/<branch>..origin/<workBranch>` to review it) under "Needs a human", the findings fixed overnight by rule, the quality gate, and each file's SonarQube status; the 3D city's window card says whether a lit file is merged or waits, and why.
 
 ## Built with
 
@@ -96,14 +98,14 @@ You need macOS or Linux with Node.js 22.18 or later and git.
    ollama pull qwen3:8b
    ```
 3. **The target repo.** Fork a JavaScript repo you may change (this one uses [ramda](https://github.com/ChiragPatankar/ramda)) and clone it next to this folder, so it sits at `../ramda`. Add a `tsconfig.json` and a `typecheck` script so `.js` and `.ts` files can live side by side (see the fork's commit `8cc66bb`), then run `npm install` in it.
-4. **SonarQube Cloud.** Sign in with GitHub at [sonarcloud.io](https://sonarcloud.io/), import the fork and keep automatic analysis on, so every push is analyzed.
+4. **SonarQube Cloud and GitHub's CLI.** Sign in with GitHub at [sonarcloud.io](https://sonarcloud.io/), import the fork and keep automatic analysis on, so every pull request is analyzed. Install [`gh`](https://cli.github.com/) and run `gh auth login` once: the Watch opens the night's pull request with it (set `LAMPLIGHTER_GH_BIN` to use another path).
 5. **Lamplighter itself:**
    ```sh
    git clone https://github.com/ChiragPatankar/lamplighter && cd lamplighter
    npm install
    cp .env.example .env    # optional: other model, SonarQube token, Future AGI keys
    ```
-   Then edit `lamplighter.config.json`: `repo`, the `include` and `exclude` folders, the target's `typecheck`, `test` and `saboteur` commands, and `sonar.projectKey` and `sonar.branch`.
+   Then edit `lamplighter.config.json`: `repo`, the `include` and `exclude` folders, the target's `typecheck`, `test` and `saboteur` commands, and `sonar.projectKey`, `sonar.branch` and `sonar.workBranch`.
 
 ## Run it
 
@@ -113,7 +115,7 @@ Try three files first. State and logs go under `state/trial`, so your real night
 npx tsx src/cli.ts night --max-files 3 --state-dir state/trial/state --runs-dir state/trial/runs
 ```
 
-The real night, pushing to the target repo so the SonarQube Watch can work, with `caffeinate` keeping a Mac awake:
+The real night, pushing to the target repo's work branch so the SonarQube Watch can work (the main branch moves only once SonarQube passes it), with `caffeinate` keeping a Mac awake:
 
 ```sh
 caffeinate -dims npm run night -- --push --hours 7.5 --pace-seconds 35

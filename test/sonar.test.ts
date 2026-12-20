@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSonarClient, parseAnalyses, parseIssues, SonarUnavailableError } from '../src/sonar.ts';
+import { createSonarClient, parseAnalyses, parseIssues, parsePullRequestAnalysis, SonarUnavailableError } from '../src/sonar.ts';
 
 const OPTIONS = { host: 'https://sonarcloud.io', projectKey: 'ChiragPatankar_ramda', branch: 'master' };
 
@@ -71,6 +71,45 @@ test('qualityGate reads the project status', async () => {
   assert.equal(await createSonarClient({ ...OPTIONS, fetch }).qualityGate(), 'ERROR');
   assert.equal(requests[0].url.pathname, '/api/qualitygates/project_status');
   assert.deepEqual(Object.fromEntries(requests[0].url.searchParams), { projectKey: 'ChiragPatankar_ramda', branch: 'master' });
+});
+
+test("pullRequestAnalysis reads the stored pull request's analyzed commit and gate from the project's pull request list", async () => {
+  const pullRequests = [
+    // An old, closed pull request is listed too, analyzed later than the one asked for.
+    { key: '3', analysisDate: '2026-12-19T03:00:00+0000', commit: { sha: 'ffffffff01' }, status: { qualityGateStatus: 'ERROR' } },
+    { key: '12', branch: 'night-shift', analysisDate: '2026-12-19T02:00:00+0000', commit: { sha: 'a1b2c3d4e5' }, status: { qualityGateStatus: 'OK' } },
+    { key: '13', commit: { sha: '--help' } },
+    { key: '14' },
+  ];
+  const { fetch, requests } = fakeFetch(() => json({ pullRequests }));
+  const client = createSonarClient({ ...OPTIONS, fetch });
+
+  assert.deepEqual(await client.pullRequestAnalysis(12), { key: '12', date: '2026-12-19T02:00:00+0000', revision: 'a1b2c3d4e5', qualityGate: 'OK' });
+  assert.equal(await client.pullRequestAnalysis(13), undefined);
+  assert.equal(await client.pullRequestAnalysis(14), undefined);
+  assert.equal(await client.pullRequestAnalysis(99), undefined);
+  const [{ url }] = requests;
+  assert.equal(url.origin + url.pathname, 'https://sonarcloud.io/api/project_pull_requests/list');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { project: 'ChiragPatankar_ramda' });
+  assert.deepEqual(parsePullRequestAnalysis({ pullRequests: [{ key: '1', commit: { sha: 'abcdef1' } }] }, 1), { key: '1', date: '', revision: 'abcdef1' });
+  assert.equal(parsePullRequestAnalysis(null, 1), undefined);
+});
+
+test('findings and the quality gate of a pull request are asked for by its number, not the branch', async () => {
+  const { fetch, requests } = fakeFetch(() => json({ issues: [], projectStatus: { status: 'OK' } }));
+  const client = createSonarClient({ ...OPTIONS, fetch });
+
+  await client.openIssues(['source/a.ts'], 12);
+  assert.equal(await client.qualityGate(12), 'OK');
+
+  assert.deepEqual(Object.fromEntries(requests[0].url.searchParams), {
+    componentKeys: 'ChiragPatankar_ramda:source/a.ts',
+    pullRequest: '12',
+    resolved: 'false',
+    ps: '500',
+  });
+  assert.equal(requests[1].url.pathname, '/api/qualitygates/project_status');
+  assert.deepEqual(Object.fromEntries(requests[1].url.searchParams), { projectKey: 'ChiragPatankar_ramda', pullRequest: '12' });
 });
 
 test('HTTP errors, network failures, timeouts and unreadable replies all mean SonarQube is unavailable', async () => {

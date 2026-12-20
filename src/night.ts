@@ -31,7 +31,10 @@ export interface NightOptions {
   paceSeconds?: number;
   model?: string;
   effort?: string;
-  /** Push the target repo: in batches for the SonarQube Watch when it is on, else after every lit file. */
+  /**
+   * Push the target repo: in batches to the work branch for the SonarQube Watch when it is on (the main branch moves
+   * only once SonarQube passes them), else after every lit file with a plain `git push` (ungated).
+   */
   push?: boolean;
   /** How the SonarQube Watch asks SonarQube; defaults to SonarQube's Web API with SONAR_TOKEN when set. */
   sonar?: SonarClient;
@@ -151,7 +154,10 @@ function createWatch(crew: Crew, options: NightOptions, sleep: (ms: number) => P
     return undefined;
   }
   const client = options.sonar ?? createSonarClient({ ...sonar, token: process.env.SONAR_TOKEN });
-  crew.log.line('sonar', `watching ${sonar.projectKey} on ${sonar.branch}: pushing every ${sonar.batchSize} lit files`);
+  crew.log.line(
+    'sonar',
+    `watching ${sonar.projectKey}: pushing every ${sonar.batchSize} lit files to ${sonar.workBranch}; ${sonar.branch} moves only once SonarQube passes them`,
+  );
   return new SonarWatch(crew, client, { sleep });
 }
 
