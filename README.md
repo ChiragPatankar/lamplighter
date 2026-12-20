@@ -79,11 +79,49 @@ The project is public, so no token is needed; when `SONAR_TOKEN` is set (for exa
 - **[Tirion](https://www.tirioncode.com/)** (Sonar): the main build tool, and the agent that migrates each file at night
 - **[Omega](https://github.com/future-agi/omega)** (Future AGI): runs the crew, with checkpoints and memory
 - **[SonarQube Cloud](https://sonarcloud.io/)**: quality gate on this repo, and the SonarQube Watch's check on every migrated file
-- **Claude Code**: used for planning, research and review; Tirion writes the code
+- **Claude Code**: used for planning, research, review and the README's setup notes; Tirion writes the code
 
 ## Setup
 
-_Coming soon._
+You need macOS or Linux with Node.js 22.18 or later and git.
+
+1. **Tirion.** Install it and sign in once (see the [quickstart](https://www.tirioncode.com/docs/quickstart/)):
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh
+   ```
+   Lamplighter runs `tirion` from your `PATH`; set `LAMPLIGHTER_TIRION_BIN` to use another path.
+2. **A local model for the Night Clerk** (lessons and the dawn briefing), free and keyless:
+   ```sh
+   brew install ollama && brew services start ollama   # or see ollama.com for Linux
+   ollama pull qwen3:8b
+   ```
+3. **The target repo.** Fork a JavaScript repo you may change (this one uses [ramda](https://github.com/ChiragPatankar/ramda)) and clone it next to this folder, so it sits at `../ramda`. Add a `tsconfig.json` and a `typecheck` script so `.js` and `.ts` files can live side by side (see the fork's commit `8cc66bb`), then run `npm install` in it.
+4. **SonarQube Cloud.** Sign in with GitHub at [sonarcloud.io](https://sonarcloud.io/), import the fork and keep automatic analysis on, so every push is analyzed.
+5. **Lamplighter itself:**
+   ```sh
+   git clone https://github.com/ChiragPatankar/lamplighter && cd lamplighter
+   npm install
+   cp .env.example .env    # optional: other model, SonarQube token, Future AGI keys
+   ```
+   Then edit `lamplighter.config.json`: `repo`, the `include` and `exclude` folders, the target's `typecheck`, `test` and `saboteur` commands, and `sonar.projectKey` and `sonar.branch`.
+
+## Run it
+
+Try three files first. State and logs go under `state/trial`, so your real night starts fresh:
+
+```sh
+npx tsx src/cli.ts night --max-files 3 --state-dir state/trial/state --runs-dir state/trial/runs
+```
+
+The real night, pushing to the target repo so the SonarQube Watch can work, with `caffeinate` keeping a Mac awake:
+
+```sh
+caffeinate -dims npm run night -- --push --hours 7.5 --pace-seconds 35
+```
+
+- **Pull the plug.** Kill it at any point (`pkill -9 -f "src/cli.ts night"`, or close the terminal) and run the same command again. The log shows `stopped a leftover Tirion` and `resumed <file> at step <n>`; finished files are not redone.
+- **Watch it.** `npx tsx src/cli.ts status` shows progress; the log is `runs/night-shift.log`.
+- **In the morning.** Open `runs/morning-ledger.html` (the 3D city, with the dashboard behind its button) or read `runs/morning-ledger.md`. To redraw it: `npx tsx src/cli.ts ledger`.
 
 ## Run it every night
 
