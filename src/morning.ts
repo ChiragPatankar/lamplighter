@@ -6,7 +6,7 @@ import { toTsPath } from './git.ts';
 import { type LearnedLesson, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { EVENTS_FILE, type NightLog } from './log.ts';
 import { PATCHES_DIR, patchPath } from './patches.ts';
-import { isGitRepo } from './paths.ts';
+import { isGitRepo, localPaths, pathScrubber } from './paths.ts';
 import {
   buildReport,
   countLines,
@@ -153,10 +153,19 @@ export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir
   };
 }
 
-/** The Morning Ledger's model as it stands; undefined when there is no ledger yet. */
+/**
+ * The Morning Ledger's model as it stands; undefined when there is no ledger yet. The pages are published, so every
+ * local path the ledger, the lessons or the events kept (a held file's stack trace, say) is scrubbed here, at render
+ * time: older ledgers are covered too, and the files on disk stay as they were.
+ */
 export async function buildMorningModel(stateDir: string, runsDir: string | undefined, now: Date): Promise<ReportModel | undefined> {
   const ledger = loadLedger(stateDir);
-  return ledger ? buildReport(await loadReportInputs(ledger, stateDir, runsDir, now)) : undefined;
+  if (!ledger) {
+    return undefined;
+  }
+  const model = buildReport(await loadReportInputs(ledger, stateDir, runsDir, now));
+  const places = localPaths({ repo: ledger.run.targetRepo, repoName: model.repoName, stateDir, runsDir });
+  return pathScrubber(places).value(model);
 }
 
 /** Atomic write, so a page being served is never half written. */

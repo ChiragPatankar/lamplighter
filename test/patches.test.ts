@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { CityData } from '../src/city-data.ts';
 import type { InspectionResult, LamplightResult } from '../src/crew.ts';
 import { diffAgainstHead } from '../src/git.ts';
-import { readPatches, writeMorningLedger } from '../src/morning.ts';
+import { LessonBook, LESSONS_FILE } from '../src/lessons.ts';
+import { LEDGER_HTML, LEDGER_MD, readPatches, writeMorningLedger } from '../src/morning.ts';
 import { record } from '../src/nightclerk.ts';
 import { PATCHES_DIR, patchName } from '../src/patches.ts';
 import { buildReport, PATCH_EMBED_CHARS, PATCH_TRUNCATED } from '../src/report.ts';
 import { renderHtml } from '../src/render-html.ts';
 import { renderMarkdown } from '../src/render-md.ts';
-import { loadLedger, markFile, saveLedger } from '../src/state.ts';
+import { LEDGER_FILE, loadLedger, markFile, saveLedger } from '../src/state.ts';
 import { execCommand } from '../src/exec.ts';
 import { git, gitRepo, tempDir, testConfig, testCrew, writeFiles } from './helpers.ts';
 import { sampleInputs, sampleLedger } from './report-fixtures.ts';
@@ -138,4 +140,34 @@ test('the Morning Ledger reads kept attempts from the runs dir, by a path relati
   const written = await writeMorningLedger({ stateDir, runsDir });
   assert.equal(written?.model.held.find((file) => file.path === 'source/add.js')?.patch?.diff, 'diff --git a/x b/x\n');
   assert.deepEqual(readdirSync(join(runsDir, PATCHES_DIR)), ['source__add.js.patch']);
+});
+
+test("the Morning Ledger pages never name the temp workspace's paths, though the ledger and lessons do", async () => {
+  const work = tempDir('ledger');
+  const stateDir = join(work, 'state');
+  const runsDir = join(work, 'runs');
+  const repo = join(work, 'ramda');
+  mkdirSync(repo);
+  const ledger = sampleLedger();
+  ledger.run.targetRepo = repo;
+  // A stack trace by the real path (macOS's /private/var), and a lesson by the path as configured.
+  ledger.files[3].reason = `test failed: Error at ${realpathSync(repo)}/source/adjust.js:3`;
+  saveLedger(stateDir, ledger);
+  const lesson = { text: `Check ${repo}/source before you export.`, tags: ['paths'] };
+  await new LessonBook(join(stateDir, LESSONS_FILE)).add(lesson, { path: 'source/adjust.js', failedCheck: 'test', failure: 'x' });
+  const ledgerFile = readFileSync(join(stateDir, LEDGER_FILE), 'utf8');
+
+  await writeMorningLedger({ stateDir, runsDir });
+
+  const html = readFileSync(join(runsDir, LEDGER_HTML), 'utf8');
+  const markdown = readFileSync(join(runsDir, LEDGER_MD), 'utf8');
+  for (const page of [html, markdown]) {
+    assert.ok(page.includes('Error at ramda/source/adjust.js:3'));
+    assert.ok(page.includes('Check ramda/source before you export.'));
+    for (const local of [repo, work, realpathSync(work), tmpdir(), realpathSync(tmpdir()), homedir()]) {
+      assert.equal(page.includes(local), false, `the page names ${local}`);
+    }
+  }
+  // The ledger keeps the reason as it was: only the pages are scrubbed.
+  assert.equal(readFileSync(join(stateDir, LEDGER_FILE), 'utf8'), ledgerFile);
 });

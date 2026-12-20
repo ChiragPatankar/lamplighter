@@ -1,6 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, isAbsolute, relative, sep } from 'node:path';
+import { basename } from 'node:path';
 import { errorMessage } from './agent.ts';
 import { type BriefingWriter, composeBriefing, deleteBriefing, saveBriefing } from './briefing.ts';
 import type { LamplighterConfig } from './config.ts';
@@ -9,8 +7,9 @@ import { combinedOutput, type Exec, excerpt, execCommand } from './exec.ts';
 import { push } from './git.ts';
 import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
-import { type NightLog, type PathReplacement, withoutLocalPaths } from './log.ts';
+import { type NightLog, withoutLocalPaths } from './log.ts';
 import { buildMorningModel, loadRepoIdentity, refreshMorningLedger } from './morning.ts';
+import { localPaths } from './paths.ts';
 import { createSonarClient, type SonarClient } from './sonar.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
@@ -175,33 +174,6 @@ async function afterFile(
   }
 }
 
-/**
- * A local path as the log shows it: relative to Lamplighter's folder when it is inside it or beside it ("runs",
- * "../ramda"), else `fallback`, as a path that climbs further out would still spell out the absolute one.
- */
-function shownAs(path: string, cwd: string, fallback: string): string {
-  const fromCwd = relative(cwd, path);
-  if (fromCwd === '') {
-    return '.';
-  }
-  return isAbsolute(fromCwd) || fromCwd.startsWith(`..${sep}..`) ? fallback : fromCwd;
-}
-
-/** The local paths the night could meet, each also by its real path (macOS's /var is /private/var). */
-function localPaths(options: NightOptions, repoName: string): PathReplacement[] {
-  const cwd = process.cwd();
-  const { config, stateDir, runsDir } = options;
-  const named: PathReplacement[] = [
-    [config.repo, shownAs(config.repo, cwd, repoName)],
-    [stateDir, shownAs(stateDir, cwd, basename(stateDir))],
-    ...(runsDir ? [[runsDir, shownAs(runsDir, cwd, basename(runsDir))] as const] : []),
-    [cwd, '.'],
-    [homedir(), '~'],
-  ];
-  const real = named.filter(([path]) => existsSync(path)).map(([path, shownAs]): PathReplacement => [realpathSync(path), shownAs]);
-  return [...named, ...real];
-}
-
 /** Records where Omega's traces go, without the keys or any absolute path. */
 function logTracing(log: NightLog): void {
   const file = process.env.OMEGA_TRACE_FILE;
@@ -234,7 +206,8 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const sleep = options.sleep ?? defaultSleep;
   const { config, stateDir } = options;
   const identity = await loadRepoIdentity(config.repo);
-  const log = withoutLocalPaths(options.log, localPaths(options, identity.name));
+  const places = localPaths({ repo: config.repo, repoName: identity.name, stateDir, runsDir: options.runsDir });
+  const log = withoutLocalPaths(options.log, places);
   const ledger = prepareLedger({ config, stateDir, log, clock, repoName: identity.name });
   // The last shift's morning note does not describe this one.
   deleteBriefing(stateDir);

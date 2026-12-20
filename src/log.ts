@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { type PathReplacement, pathScrubber } from './paths.ts';
 
 export type AgentName = 'surveyor' | 'lamplighter' | 'inspector' | 'saboteur' | 'nightclerk' | 'sonar' | 'crew';
 
@@ -24,30 +25,15 @@ export function formatLine(at: Date, agent: AgentName, message: string): string 
   return `${formatTimestamp(at)} [${agent}] ${message}`;
 }
 
-/** A local path and what a published log says instead, e.g. the target repo's folder and "../ramda". */
-export type PathReplacement = readonly [path: string, shownAs: string];
-
-function replaceAll(text: string, replacements: readonly PathReplacement[]): string {
-  return replacements.reduce((result, [path, shownAs]) => result.replaceAll(path, shownAs), text);
-}
-
-/** The same path as it appears inside a JSON string. */
-function jsonEscaped([path, shownAs]: PathReplacement): PathReplacement {
-  return [JSON.stringify(path).slice(1, -1), JSON.stringify(shownAs).slice(1, -1)];
-}
-
 /**
  * A log that never names a local absolute path: the night log and events are published, so every given path is
- * replaced, longest first, in lines and in event data alike. Paths that are too short to be specific are ignored.
+ * replaced, longest first, in lines and in event data alike.
  */
 export function withoutLocalPaths(log: NightLog, replacements: readonly PathReplacement[]): NightLog {
-  const usable = replacements
-    .filter(([path]) => path.length > 1 && path !== '/' && path.includes('/'))
-    .sort((a, b) => b[0].length - a[0].length);
-  const escaped = usable.map(jsonEscaped);
+  const scrub = pathScrubber(replacements);
   return {
-    line: (agent, message) => log.line(agent, replaceAll(message, usable)),
-    event: (agent, event, data = {}) => log.event(agent, event, JSON.parse(replaceAll(JSON.stringify(data), escaped)) as EventData),
+    line: (agent, message) => log.line(agent, scrub.text(message)),
+    event: (agent, event, data = {}) => log.event(agent, event, scrub.value(data)),
   };
 }
 
