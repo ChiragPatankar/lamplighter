@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
-import { LOG_FILE } from '../src/log.ts';
+import { createNightLog, EVENTS_FILE, LOG_FILE } from '../src/log.ts';
 import { LEDGER_HTML, LEDGER_MD } from '../src/morning.ts';
 import { nextBreakMinutes, runNight } from '../src/night.ts';
 import { type Ledger, loadLedger } from '../src/state.ts';
@@ -45,7 +46,9 @@ test('a night lights every file, one commit each', async () => {
   assert.ok(loadLedger(stateDir)?.files.every((file) => file.status === 'lit' && file.commit && file.attempts === 1));
   assert.ok(log.lines.includes('[crew] shift started: 3 planned, 0 lit, 0 held, starting at file 1'));
   assert.ok(log.lines.includes('[crew] file 2/3 · 2 lit · 0 held'));
-  assert.ok(log.lines.at(-1)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+  assert.ok(log.lines.at(-2)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+  // No briefing writer was given: the note is written from the night's numbers, after the shift ends.
+  assert.equal(log.lines.at(-1), "[nightclerk] wrote the dawn briefing from the night's numbers (no briefing writer)");
   assertMorningLedger(runsDir, loadLedger(stateDir));
 });
 
@@ -139,6 +142,28 @@ test('the Saboteur attacks every inspected file: survivors are lit, a broken fil
   assert.ok(log.lines.includes('[saboteur] broke source/b.ts: Counterexample: [-1]'));
   assert.equal(git(repo, 'status', '--porcelain', '--untracked-files=all'), '');
   assertNoSaboteurLeftovers(repo);
+});
+
+test("the published log and events never name the temp workspace's absolute paths", async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const tirion = fakeTirion(work);
+  const stateDir = join(work, 'state');
+  const runsDir = join(work, 'runs');
+  // A failing test that prints where it runs, as a stack trace would; b is held with that output as its reason.
+  const test = 'test ! -f source/b.ts || (echo "b broke in $(pwd)/source/b.ts"; exit 1)';
+  const lessons = fakeLessons(stateDir, `{"lesson": "Check ${repo}/source before you export.", "tags": ["paths"]}`);
+
+  await runNight({ config: testConfig(repo, { tirionBin: tirion.bin, test }), stateDir, runsDir, log: createNightLog(runsDir), lessons });
+
+  const published = `${readFileSync(join(runsDir, LOG_FILE), 'utf8')}\n${readFileSync(join(runsDir, EVENTS_FILE), 'utf8')}`;
+  assert.match(published, new RegExp(`\\[surveyor\\] planned 3 files in ${basename(repo)}\\n`));
+  assert.match(published, new RegExp(`b broke in ${basename(repo)}/source/b\\.ts`));
+  for (const local of [repo, work, tmpdir(), realpathSync(repo), realpathSync(tmpdir()), homedir()]) {
+    assert.equal(published.includes(local), false, `the log names ${local}`);
+  }
+  // The ledger keeps the reason as it was: only what is published is rewritten.
+  assert.ok(loadLedger(stateDir)?.files[1].reason?.includes('source/b.ts'));
 });
 
 test('the crew takes a break when the provider is unavailable, then carries on', async () => {

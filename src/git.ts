@@ -26,6 +26,25 @@ export async function resetWorkingTree(exec: Exec, repo: string, include: readon
   await gitOrThrow(exec, repo, ['clean', '-fd', '--', ...include]);
 }
 
+/**
+ * The working tree against HEAD as a binary-safe patch, new untracked files under `include` included: they are
+ * marked intent-to-add for the diff, then unmarked again, so the index is as it was.
+ */
+export async function diffAgainstHead(exec: Exec, repo: string, include: readonly string[]): Promise<string> {
+  const listed = await gitOrThrow(exec, repo, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...include]);
+  const untracked = listed.split('\0').filter((path) => path !== '');
+  if (untracked.length > 0) {
+    await gitOrThrow(exec, repo, ['add', '--intent-to-add', '--', ...untracked]);
+  }
+  try {
+    return await gitOrThrow(exec, repo, ['diff', '--binary', 'HEAD']);
+  } finally {
+    if (untracked.length > 0) {
+      await gitOrThrow(exec, repo, ['reset', '--quiet', '--', ...untracked]);
+    }
+  }
+}
+
 /** Repo-relative paths that differ from HEAD (renames give both sides), untracked files included. */
 export async function changedPaths(exec: Exec, repo: string): Promise<string[]> {
   const stdout = await gitOrThrow(exec, repo, ['status', '--porcelain', '--untracked-files=all']);

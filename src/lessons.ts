@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { type ContentPart, runAgent } from '@future-agi/omega-core';
 import { FileMemoryStore, InMemoryMemoryStore, type MemoryRecord, type MemorySearchResult } from '@future-agi/omega-memory';
+import { agentReply, errorMessage, stripThinking, withTimeout } from './agent.ts';
 import type { Crew } from './crew.ts';
 import { excerpt } from './exec.ts';
 
@@ -80,24 +80,11 @@ export function lessonInput({ path, failedCheck, failure }: LessonRequest): stri
   return [`File: ${path}`, `Failing check: ${failedCheck}`, 'Failure:', excerpt(failure, MAX_FAILURE_CHARS)].join('\n');
 }
 
-function textOf(content: string | ContentPart[]): string {
-  if (typeof content === 'string') {
-    return content;
-  }
-  return content.map((part) => (part.type === 'text' ? part.text : '')).join('');
-}
-
 /** A lesson writer backed by an Omega agent, e.g. `ollama:qwen3:8b` or `google:gemini-3.5-flash`. */
 export function agentLessonWriter(model: string): LessonWriter {
-  return async (request, signal) => {
-    const output = await runAgent({ name: 'Night Clerk', instructions: LESSON_INSTRUCTIONS, model }, lessonInput(request), {
-      run: { signal },
-    });
-    return textOf(output.content);
-  };
+  return (request, signal) => agentReply('Night Clerk', LESSON_INSTRUCTIONS, model, lessonInput(request), signal);
 }
 
-const THINK_BLOCK = /<think>[\s\S]*?(?:<\/think>|$)/gi;
 const FENCED_BLOCK = /```(?:json)?([\s\S]*?)```/gi;
 
 /** Fenced blocks first, then every span from an opening brace to the last closing brace. */
@@ -144,7 +131,7 @@ function toLesson(value: unknown): Lesson | undefined {
 
 /** The lesson in a model's reply, which may wrap the JSON in prose, code fences or <think> blocks. */
 export function parseLesson(reply: string): Lesson | undefined {
-  const text = reply.replace(THINK_BLOCK, '');
+  const text = stripThinking(reply);
   for (const candidate of jsonCandidates(text)) {
     const lesson = toLesson(tryParse(candidate));
     if (lesson) {
@@ -248,10 +235,6 @@ export function recallQuery(path: string, source: string): string {
   return [path, importNames(source).join(' '), head].filter((part) => part !== '').join('\n');
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function readSource(crew: Crew, path: string): string {
   try {
     return readFileSync(join(crew.config.repo, path), 'utf8');
@@ -281,23 +264,6 @@ export async function recallLessons(crew: Crew, path: string): Promise<RecalledL
     lessons: lessons.map(({ id, text, score, learnedFrom }) => ({ id, text, score, learnedFrom })),
   });
   return lessons;
-}
-
-/** Runs `work`, aborting it and rejecting once `ms` have passed. */
-async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
-  const controller = new AbortController();
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error(`timed out after ${Math.round(ms / 1000)}s`));
-    }, ms);
-  });
-  try {
-    return await Promise.race([work(controller.signal), timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /**

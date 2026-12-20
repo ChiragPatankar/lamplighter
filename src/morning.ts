@@ -1,14 +1,27 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { loadBriefing } from './briefing.ts';
 import { execCommand } from './exec.ts';
 import { toTsPath } from './git.ts';
 import { type LearnedLesson, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { EVENTS_FILE, type NightLog } from './log.ts';
+import { PATCHES_DIR, patchPath } from './patches.ts';
 import { isGitRepo } from './paths.ts';
-import { buildReport, countLines, parseEvents, type RepoIdentity, repoIdentity, type ReportInputs, type ReportModel } from './report.ts';
+import {
+  buildReport,
+  countLines,
+  type HeldPatch,
+  type OmegaTraces,
+  parseEvents,
+  type RepoIdentity,
+  repoIdentity,
+  type ReportInputs,
+  type ReportModel,
+} from './report.ts';
 import { renderHtml } from './render-html.ts';
 import { renderMarkdown } from './render-md.ts';
 import { type Ledger, loadLedger } from './state.ts';
+import { countTraceEvents, futureAgiTracing, traceFile } from './traces.ts';
 
 export const LEDGER_HTML = 'morning-ledger.html';
 export const LEDGER_MD = 'morning-ledger.md';
@@ -39,9 +52,61 @@ export function fileLines(repo: string, path: string): number {
   return 0;
 }
 
-function readEvents(runsDir: string): string {
+function readEvents(runsDir: string | undefined): string {
+  if (!runsDir) {
+    return '';
+  }
   const path = join(runsDir, EVENTS_FILE);
   return existsSync(path) ? readFileSync(path, 'utf8') : '';
+}
+
+function readIfThere(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The patch's path from the target repo, with forward slashes; from the runs dir when no relative path exists. */
+function applyPath(targetRepo: string, file: string, name: string): string {
+  const fromRepo = relative(targetRepo, file);
+  return fromRepo === '' || isAbsolute(fromRepo) ? `${PATCHES_DIR}/${name}` : fromRepo.split(sep).join('/');
+}
+
+/** One kept attempt; undefined when its file is gone, or its name would reach outside the patches folder. */
+function readPatch(targetRepo: string, runsDir: string, name: string): HeldPatch | undefined {
+  let file: string;
+  try {
+    file = patchPath(runsDir, name);
+  } catch {
+    return undefined;
+  }
+  const diff = readIfThere(file);
+  if (diff === undefined) {
+    return undefined;
+  }
+  const href = `${PATCHES_DIR}/${encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29')}`;
+  return { file: name, href, applyPath: applyPath(targetRepo, file, name), diff };
+}
+
+/** The kept last attempts of the held files, read from the runs dir. */
+export function readPatches(ledger: Ledger, runsDir: string | undefined): Record<string, HeldPatch> {
+  const patches: Record<string, HeldPatch> = {};
+  for (const { path, status, patch: name } of ledger.files) {
+    const patch = runsDir && status === 'held' && name ? readPatch(ledger.run.targetRepo, runsDir, name) : undefined;
+    if (patch) {
+      patches[path] = patch;
+    }
+  }
+  return patches;
+}
+
+/** What Omega's trace file holds, and whether Future AGI tracing is on now (the night's own record wins). */
+function readOmegaTraces(stateDir: string): OmegaTraces {
+  const text = readIfThere(traceFile(stateDir));
+  const futureAgi = futureAgiTracing();
+  return text === undefined ? { recorded: false, events: 0, checkpoints: 0, futureAgi } : { recorded: true, ...countTraceEvents(text), futureAgi };
 }
 
 async function readLessons(stateDir: string): Promise<LearnedLesson[]> {
@@ -71,10 +136,27 @@ export async function loadRepoIdentity(targetRepo: string, cwd = process.cwd()):
 }
 
 /** Everything the report needs, read from the state dir, the runs dir and the target repo. */
-export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir: string, now: Date): Promise<ReportInputs> {
+export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir: string | undefined, now: Date): Promise<ReportInputs> {
   const lines = Object.fromEntries(ledger.files.map((file) => [file.path, fileLines(ledger.run.targetRepo, file.path)]));
   const repo = await loadRepoIdentity(ledger.run.targetRepo);
-  return { ledger, events: parseEvents(readEvents(runsDir)), lessons: await readLessons(stateDir), lines, now, repo };
+  const briefing = loadBriefing(stateDir, ledger.run.id);
+  return {
+    ledger,
+    events: parseEvents(readEvents(runsDir)),
+    lessons: await readLessons(stateDir),
+    lines,
+    now,
+    repo,
+    ...(briefing ? { briefing } : {}),
+    patches: readPatches(ledger, runsDir),
+    omega: readOmegaTraces(stateDir),
+  };
+}
+
+/** The Morning Ledger's model as it stands; undefined when there is no ledger yet. */
+export async function buildMorningModel(stateDir: string, runsDir: string | undefined, now: Date): Promise<ReportModel | undefined> {
+  const ledger = loadLedger(stateDir);
+  return ledger ? buildReport(await loadReportInputs(ledger, stateDir, runsDir, now)) : undefined;
 }
 
 /** Atomic write, so a page being served is never half written. */
@@ -85,11 +167,10 @@ function writeAtomic(path: string, contents: string): void {
 
 /** Writes morning-ledger.html and morning-ledger.md to the runs dir; undefined when there is no ledger yet. */
 export async function writeMorningLedger({ stateDir, runsDir, now = new Date(), utcOffsetMinutes }: MorningLedgerOptions): Promise<WrittenLedger | undefined> {
-  const ledger = loadLedger(stateDir);
-  if (!ledger) {
+  const model = await buildMorningModel(stateDir, runsDir, now);
+  if (!model) {
     return undefined;
   }
-  const model = buildReport(await loadReportInputs(ledger, stateDir, runsDir, now));
   const offset = utcOffsetMinutes ?? -now.getTimezoneOffset();
   mkdirSync(runsDir, { recursive: true });
   const html = join(runsDir, LEDGER_HTML);

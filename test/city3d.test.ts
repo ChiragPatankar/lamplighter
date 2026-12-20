@@ -68,9 +68,9 @@ test('every file carries what its window and info card need, SonarQube data pass
   assert.equal(isArray.sonar, null);
   assert.equal(isArray.sonarText, 'not checked');
   assert.equal(isArray.commitUrl, null);
-  assert.deepEqual(add.held, { check: 'saboteur', detail: 'Counterexample: [NaN]' });
+  assert.deepEqual(add.held, { check: 'saboteur', detail: 'Counterexample: [NaN]', patch: null });
   assert.equal(add.statusText, 'held for a human');
-  assert.deepEqual(adjust.held, { check: 'test', detail: 'expected 2' });
+  assert.deepEqual(adjust.held, { check: 'test', detail: 'expected 2', patch: null });
   assert.equal(zip.statusText, 'not reached');
   assert.equal(zip.finishedText, null);
   assert.equal(map.status, 'in_progress');

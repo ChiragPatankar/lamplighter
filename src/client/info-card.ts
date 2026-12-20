@@ -1,4 +1,4 @@
-import type { CityData, CityFile, CityStatus } from '../city-data.ts';
+import type { CityData, CityFile, CityPatch, CityStatus } from '../city-data.ts';
 import { baseName, element } from './dom.ts';
 
 function finished(file: CityFile, data: CityData): string {
@@ -47,6 +47,22 @@ function commitLink(file: CityFile): HTMLElement[] {
   return [link];
 }
 
+/** Tirion's last attempt at a held file, collapsed until asked for: the diff and the command to pick it up. */
+function lastAttempt(patch: CityPatch | null | undefined): HTMLElement[] {
+  if (!patch) {
+    return [];
+  }
+  const details = element('details', 'card-patch');
+  const how = element('p', undefined, `To pick it up, run in ${patch.where}: `);
+  how.append(element('code', undefined, patch.command));
+  const link = element('a', undefined, patch.name);
+  link.href = patch.href;
+  const file = element('p', undefined, 'The patch file: ');
+  file.append(link);
+  details.append(element('summary', undefined, "Tirion's last attempt"), how, file, element('pre', undefined, patch.diff));
+  return [details];
+}
+
 /** Fills the side panel with one file's night: everything is set as text, so no file name can inject markup. */
 export function showInfoCard(card: HTMLElement, data: CityData, index: number, shown: CityStatus, onClose: () => void): void {
   const file = data.files[index];
@@ -61,6 +77,7 @@ export function showInfoCard(card: HTMLElement, data: CityData, index: number, s
     element('p', 'card-path', file.path),
     element('span', `status-pill st-${file.status}`, `${file.statusText}${replaying}`),
     details(file, data),
+    ...lastAttempt(file.held?.patch),
     ...commitLink(file),
   );
   card.hidden = false;

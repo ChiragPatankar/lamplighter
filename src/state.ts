@@ -93,6 +93,8 @@ export interface LedgerFile {
   lessonsUsed?: number;
   /** The SonarQube Watch's verdict on the lit file. */
   sonar?: FileSonar;
+  /** A held file's last attempt, kept as a patch file of this name in the runs dir's patches folder. */
+  patch?: string;
 }
 
 export interface Ledger {

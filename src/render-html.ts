@@ -1,4 +1,6 @@
 import {
+  briefingSourceText,
+  briefingTeaser,
   type District,
   findingText,
   formatClock,
@@ -7,7 +9,10 @@ import {
   fileDurationText,
   fileStatusText,
   formatOffset,
+  type HeldFile,
   headline,
+  omegaSentence,
+  patchCommand,
   plural,
   type ReportCurvePoint,
   type ReportFile,
@@ -388,6 +393,15 @@ export function renderCurve(curve: readonly ReportCurvePoint[]): string {
   ].join('');
 }
 
+/** A link to the held file's kept attempt (a local file next to the page), with the command that applies it. */
+function patchCell(file: HeldFile, repoLocation: string): string {
+  if (!file.patch) {
+    return '<span class="muted">–</span>';
+  }
+  const command = `<code>${esc(patchCommand(file.patch))}</code> in <code>${esc(repoLocation)}</code>`;
+  return `<a class="patch-link" href="${esc(file.patch.href)}">${esc(file.patch.file)}</a><div class="patch-command">${command}</div>`;
+}
+
 function heldTable(model: ReportModel): string {
   if (model.held.length === 0) {
     return '<p class="calm">Nothing held. Every lamp the crew reached is lit.</p>';
@@ -400,12 +414,13 @@ function heldTable(model: ReportModel): string {
       `<td class="num">${file.attempts}</td>`,
       `<td><span class="check">${esc(file.check)}</span> ${esc(file.detail)}</td>`,
       `<td><span class="hint">${esc(hint)}</span></td>`,
+      `<td>${patchCell(file, model.repoLocation)}</td>`,
       '</tr>',
     ].join('');
   });
   return [
     '<div class="table-wrap"><table>',
-    '<thead><tr><th>File</th><th class="num">Attempts</th><th>What stopped it</th><th>Where it stands</th></tr></thead>',
+    "<thead><tr><th>File</th><th class=\"num\">Attempts</th><th>What stopped it</th><th>Where it stands</th><th>Tirion's last attempt</th></tr></thead>",
     `<tbody>${rows.join('')}</tbody>`,
     '</table></div>',
   ].join('');
@@ -458,6 +473,7 @@ function stage(model: ReportModel): string {
     '<div class="stage-intro glass">',
     `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
     `<p class="stage-headline">${esc(headline(model))}</p>`,
+    model.briefing ? `<p class="stage-briefing">${esc(briefingTeaser(model.briefing.text))}</p>` : '',
     `<ul class="legend3d" aria-label="What the windows show">${legend}</ul>`,
     '<p class="stage-hint">Drag to look around, click a building, click a window</p>',
     '</div>',
@@ -498,6 +514,20 @@ function incidentLog(model: ReportModel, utcOffsetMinutes: number): string {
       `<li class="incident-${incident.kind}"><time datetime="${esc(incident.at)}">${formatClock(incident.at, utcOffsetMinutes)}</time><span>${esc(incident.text)}</span></li>`,
   );
   return `<ol class="log">${items.join('')}</ol>`;
+}
+
+/** The Night Clerk's morning note, at the top of the dashboard. */
+function briefingBlock(model: ReportModel): string {
+  if (!model.briefing) {
+    return '';
+  }
+  return [
+    '<section class="briefing" aria-label="Dawn briefing">',
+    '<p class="eyebrow">Dawn briefing</p>',
+    `<p class="briefing-text">${esc(model.briefing.text)}</p>`,
+    `<p class="briefing-source">${esc(briefingSourceText(model.briefing.source))}</p>`,
+    '</section>',
+  ].join('');
 }
 
 function section(id: string, title: string, body: string): string {
@@ -543,6 +573,12 @@ main{max-width:1100px;margin:0 auto;padding:40px 28px 24px}
 .eyebrow{margin:0 0 10px;color:var(--amber);font-size:13px;letter-spacing:.2em;text-transform:uppercase}
 h1{margin:0;font-size:clamp(30px,4.4vw,54px);line-height:1.12;font-weight:650;letter-spacing:-.015em}
 .sub{margin:14px 0 0;color:var(--muted);font-size:18px}
+.briefing{margin:32px 0 0;padding:20px 24px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:14px}
+.briefing .eyebrow{margin:0 0 8px;font-size:12px}
+.briefing-text{margin:0;font-size:18px;line-height:1.6}
+.briefing-source{margin:10px 0 0;color:var(--muted);font-size:13px}
+.patch-link{color:var(--amber);text-underline-offset:3px;word-break:break-all}
+.patch-command{margin-top:4px;color:var(--muted);font-size:13px}
 .tiles{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;margin:40px 0 16px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
 .tile .value{font-size:34px;font-weight:650;line-height:1.1;color:var(--amber);font-variant-numeric:tabular-nums}
@@ -610,6 +646,7 @@ const STAGE_STYLE = `
 .stage-intro{position:absolute;top:18px;left:18px;max-width:min(430px,calc(100% - 190px));padding:16px 20px 14px;pointer-events:none}
 .stage-intro .eyebrow{margin:0 0 6px;font-size:11px}
 .stage-headline{margin:0;font-size:clamp(19px,2.1vw,26px);line-height:1.22;font-weight:650;letter-spacing:-.01em}
+.stage-briefing{margin:8px 0 0;font-size:14px;line-height:1.45;color:#cfd5ea}
 .legend3d{display:flex;flex-wrap:wrap;gap:4px 14px;margin:12px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
 .legend3d li{display:flex;align-items:center;gap:6px}
 .sw{display:inline-block;width:9px;height:12px;border-radius:2px}
@@ -643,6 +680,10 @@ const STAGE_STYLE = `
 .info-card dd{margin:0;overflow-wrap:anywhere}
 .info-card ul{margin:4px 0 0;padding-left:18px;color:#cfd5ea;font-size:13px}
 .card-link{display:inline-block;margin-top:14px;color:var(--amber);font-size:14px;text-underline-offset:3px}
+.card-patch{margin-top:14px;font-size:14px}
+.card-patch summary{cursor:pointer;color:var(--amber);font-weight:600}
+.card-patch p{margin:8px 0 6px;color:var(--muted);font-size:13px}
+.card-patch pre{margin:0;max-height:260px;overflow:auto;padding:10px 12px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;-webkit-user-select:text;user-select:text}
 @keyframes card-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .stage .replay{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(760px,calc(100% - 36px));max-width:none;margin:0;padding:10px 12px 10px 14px;background:rgba(9,13,31,.7);border:1px solid rgba(160,175,230,.14);border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
 .stage .clock{font-size:18px}
@@ -679,11 +720,13 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
     `<h1>${esc(headline(model))}</h1>`,
     `<p class="sub">${esc(subline(model))}</p>`,
+    briefingBlock(model),
     statTilesHtml(model),
     section('curve', 'The crew got better through the night', renderCurve(model.curve)),
     section('held', 'Needs a human', heldTable(model) + sonarNotesList(model)),
     section('sonar', 'SonarQube on the migrated files', sonarBlock(model, offset)),
     section('lessons', 'Lessons learned tonight', lessonsList(model)),
+    section('omega', 'Omega under the hood', `<p class="muted">${esc(omegaSentence(model.omega))}</p>`),
     section('log', "The night's log", incidentLog(model, offset)),
     '</main>',
     '<footer>',

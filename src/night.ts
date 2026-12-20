@@ -1,14 +1,20 @@
+import { existsSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, relative, sep } from 'node:path';
+import { errorMessage } from './agent.ts';
+import { type BriefingWriter, composeBriefing, deleteBriefing, saveBriefing } from './briefing.ts';
 import type { LamplighterConfig } from './config.ts';
 import { type Crew, DEFAULT_EFFORT, DEFAULT_MODEL, type RecordResult } from './crew.ts';
 import { combinedOutput, type Exec, excerpt, execCommand } from './exec.ts';
 import { push } from './git.ts';
 import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
-import type { NightLog } from './log.ts';
-import { refreshMorningLedger } from './morning.ts';
+import { type NightLog, type PathReplacement, withoutLocalPaths } from './log.ts';
+import { buildMorningModel, loadRepoIdentity, refreshMorningLedger } from './morning.ts';
 import { createSonarClient, type SonarClient } from './sonar.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
 import { surveyRepo } from './surveyor.ts';
+import { futureAgiTracing } from './traces.ts';
 import { SonarWatch } from './watch.ts';
 import { deleteCheckpoint, loadCheckpoint, resumeFile, runFile } from './workflow.ts';
 
@@ -32,6 +38,8 @@ export interface NightOptions {
   sonar?: SonarClient;
   /** Where the crew keeps and finds its lessons; without them it does not learn. */
   lessons?: CrewLessons;
+  /** Who writes the dawn briefing; without a writer, it is written from the night's numbers alone. */
+  briefing?: { writer: BriefingWriter; timeoutMs?: number };
   exec?: Exec;
   clock?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -58,8 +66,10 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+type LedgerSetup = Required<Pick<NightOptions, 'config' | 'stateDir' | 'log' | 'clock'>> & { repoName: string };
+
 /** Loads the ledger, or plans the night with the Surveyor when there is none. */
-function prepareLedger({ config, stateDir, log, clock }: Required<Pick<NightOptions, 'config' | 'stateDir' | 'log' | 'clock'>>): Ledger {
+function prepareLedger({ config, stateDir, log, clock, repoName }: LedgerSetup): Ledger {
   const existing = loadLedger(stateDir);
   if (existing) {
     existing.run.resumedCount += 1;
@@ -71,7 +81,7 @@ function prepareLedger({ config, stateDir, log, clock }: Required<Pick<NightOpti
   const survey = surveyRepo(config.repo, { include: config.include, exclude: config.exclude });
   const ledger = createLedger({ targetRepo: config.repo, files: survey.files.map((file) => file.path), now: clock() });
   saveLedger(stateDir, ledger);
-  log.line('surveyor', `planned ${survey.files.length} files in ${config.repo}`);
+  log.line('surveyor', `planned ${survey.files.length} files in ${repoName}`);
   log.event('surveyor', 'plan', { runId: ledger.run.id, fileCount: survey.files.length, cycleBreaks: survey.cycleBreaks });
   return ledger;
 }
@@ -165,12 +175,69 @@ async function afterFile(
   }
 }
 
+/**
+ * A local path as the log shows it: relative to Lamplighter's folder when it is inside it or beside it ("runs",
+ * "../ramda"), else `fallback`, as a path that climbs further out would still spell out the absolute one.
+ */
+function shownAs(path: string, cwd: string, fallback: string): string {
+  const fromCwd = relative(cwd, path);
+  if (fromCwd === '') {
+    return '.';
+  }
+  return isAbsolute(fromCwd) || fromCwd.startsWith(`..${sep}..`) ? fallback : fromCwd;
+}
+
+/** The local paths the night could meet, each also by its real path (macOS's /var is /private/var). */
+function localPaths(options: NightOptions, repoName: string): PathReplacement[] {
+  const cwd = process.cwd();
+  const { config, stateDir, runsDir } = options;
+  const named: PathReplacement[] = [
+    [config.repo, shownAs(config.repo, cwd, repoName)],
+    [stateDir, shownAs(stateDir, cwd, basename(stateDir))],
+    ...(runsDir ? [[runsDir, shownAs(runsDir, cwd, basename(runsDir))] as const] : []),
+    [cwd, '.'],
+    [homedir(), '~'],
+  ];
+  const real = named.filter(([path]) => existsSync(path)).map(([path, shownAs]): PathReplacement => [realpathSync(path), shownAs]);
+  return [...named, ...real];
+}
+
+/** Records where Omega's traces go, without the keys or any absolute path. */
+function logTracing(log: NightLog): void {
+  const file = process.env.OMEGA_TRACE_FILE;
+  const futureAgi = futureAgiTracing();
+  const where = file ? `written to ${basename(file)}` : 'kept in memory only';
+  log.line('crew', `Omega traces ${where}; Future AGI tracing ${futureAgi ? 'on' : 'off'}`);
+  log.event('crew', 'tracing', { file: file !== undefined && file !== '', futureAgi });
+}
+
+/** The Night Clerk's morning note, from the night as the Morning Ledger has it. Never throws. */
+async function writeDawnBriefing(crew: Crew, options: NightOptions): Promise<void> {
+  try {
+    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock());
+    if (!model) {
+      return;
+    }
+    const briefing = await composeBriefing(model, { ...options.briefing, now: crew.clock() });
+    saveBriefing(crew.stateDir, briefing);
+    const how = briefing.source === 'agent' ? '' : ` from the night's numbers (${briefing.rejected ?? 'no reason given'})`;
+    crew.log.line('nightclerk', `wrote the dawn briefing${how}`);
+    crew.log.event('nightclerk', 'briefing', { source: briefing.source, rejected: briefing.rejected });
+  } catch (error) {
+    crew.log.line('nightclerk', `could not write the dawn briefing: ${errorMessage(error)}`);
+  }
+}
+
 /** Runs the crew over the ledger until every file is done or a shift limit is reached. */
 export async function runNight(options: NightOptions): Promise<NightSummary> {
   const clock = options.clock ?? (() => new Date());
   const sleep = options.sleep ?? defaultSleep;
-  const { config, stateDir, log } = options;
-  const ledger = prepareLedger({ config, stateDir, log, clock });
+  const { config, stateDir } = options;
+  const identity = await loadRepoIdentity(config.repo);
+  const log = withoutLocalPaths(options.log, localPaths(options, identity.name));
+  const ledger = prepareLedger({ config, stateDir, log, clock, repoName: identity.name });
+  // The last shift's morning note does not describe this one.
+  deleteBriefing(stateDir);
   const crew: Crew = {
     config,
     ledger,
@@ -186,6 +253,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const deadline = options.hours === undefined ? Infinity : clock().getTime() + options.hours * HOUR_MS;
   const remainingMs = () => deadline - clock().getTime();
   log.line('crew', formatHeader(ledger));
+  logTracing(log);
   await sweepStaleTirion(crew);
   const watch = createWatch(crew, options, sleep);
 
@@ -220,6 +288,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const summary: NightSummary = { processed, stopReason, counts: summarize(ledger) };
   log.line('crew', formatFooter(summary, ledger.files.length));
   log.event('crew', 'shift_end', { ...summary });
+  await writeDawnBriefing(crew, options);
   await refreshMorningLedger(crew);
   return summary;
 }

@@ -1,9 +1,12 @@
 import {
+  briefingSourceText,
   findingText,
   formatClock,
   formatNumber,
   formatOffset,
   headline,
+  omegaSentence,
+  patchCommand,
   type ReportModel,
   sonarNoteText,
   sonarSentence,
@@ -74,15 +77,23 @@ function held(model: ReportModel): string[] {
     return ['Nothing held. Every lamp the crew reached is lit.'];
   }
   return table(
-    ['File', 'Attempts', 'What stopped it', 'Where it stands'],
+    ['File', 'Attempts', 'What stopped it', 'Where it stands', "Tirion's last attempt"],
     model.held.map((file) => [
       code(file.path),
       String(file.attempts),
       `**${md(file.check)}** ${md(file.detail)}`,
       file.commit ? `commit ${code(file.commit.slice(0, 7))}` : `unchanged in ${code(model.repoLocation)}`,
+      file.patch ? `[${md(file.patch.file)}](${file.patch.href}): ${code(patchCommand(file.patch))} in ${code(model.repoLocation)}` : '–',
     ]),
-    ['---', '---:', '---', '---'],
+    ['---', '---:', '---', '---', '---'],
   );
+}
+
+function briefing(model: ReportModel): string[] {
+  if (!model.briefing) {
+    return [];
+  }
+  return [`> **Dawn briefing** · ${md(briefingSourceText(model.briefing.source))}`, '>', `> ${md(model.briefing.text)}`, ''];
 }
 
 function sonarNotes(model: ReportModel): string[] {
@@ -145,6 +156,7 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     '',
     `_The Morning Ledger for ${code(model.repoName)}_ · ${md(subline(model))}`,
     '',
+    ...briefing(model),
     '```text',
     progressBar(model.counts.lit, model.total),
     '```',
@@ -167,6 +179,10 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     '## Lessons learned tonight',
     '',
     ...lessons(model),
+    '',
+    '## Omega under the hood',
+    '',
+    md(omegaSentence(model.omega)),
     '',
     `## The night's log (${formatOffset(offset)})`,
     '',

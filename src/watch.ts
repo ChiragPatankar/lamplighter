@@ -349,6 +349,7 @@ export class SonarWatch {
     this.line(`${toTsPath(file.path)} keeps ${plural(issues.length, 'SonarQube finding')} after ${plural(attempts, 'fix attempt')}; left for a human`);
   }
 
+  /** Records the quality gate on the ledger every time, and logs it only when it is first known or has changed. */
   private async recordQualityGate(): Promise<void> {
     let status: string;
     try {
@@ -357,10 +358,14 @@ export class SonarWatch {
       this.line(`could not read the quality gate: ${errorMessage(error)}`);
       return;
     }
+    const previous = this.state.qualityGate?.status;
     this.state.qualityGate = { status, checkedAt: this.crew.clock().toISOString() };
     this.save();
+    if (status === previous) {
+      return;
+    }
     this.line(`quality gate on ${this.crew.config.sonar.branch}: ${status}`);
-    this.crew.log.event('sonar', 'quality_gate', { status });
+    this.crew.log.event('sonar', 'quality_gate', { status, ...(previous === undefined ? {} : { previous }) });
   }
 
   /** Runs every queued fix job; false when the provider was unavailable, which leaves the job queued. */

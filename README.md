@@ -1,5 +1,10 @@
 # 🏮 Lamplighter
 
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=ChiragPatankar_lamplighter&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ChiragPatankar_lamplighter)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=ChiragPatankar_lamplighter&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=ChiragPatankar_lamplighter)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=ChiragPatankar_lamplighter&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=ChiragPatankar_lamplighter)
+· Target repo (ChiragPatankar/ramda): [![Target repo Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=ChiragPatankar_ramda&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ChiragPatankar_ramda)
+
 **Lamplighter migrates your codebase while you sleep, one file at a time, and you wake up to a map of everything it lit.**
 
 Before electricity, lamplighters walked the streets at night and lit the lamps one by one. Lamplighter does the same for a codebase: overnight, a crew of AI agents migrates it from JavaScript to TypeScript, one file at a time, and every file is checked before it counts as lit.
@@ -17,7 +22,36 @@ Built for the [Night Shift hackathon](https://wemakedevs.org/hackathons/nightshi
 | **Inspector** | Type check, tests, no suppressions: checks every migration and every SonarQube fix |
 | **Saboteur** | Tries to prove the old and new file behave differently |
 | **SonarQube Watch** | Pushes lit files in batches, reads SonarQube's findings on exactly those files, and hands them back to Tirion |
-| **Night Clerk** | Saves checkpoints, commits, records lessons, writes the Morning Ledger |
+| **Night Clerk** | Saves checkpoints, commits, keeps held files' last attempts as patches, records lessons, writes the dawn briefing and the Morning Ledger |
+
+## How it works
+
+1. The **Surveyor** plans the night: every `.js` file under `include`, leaves first, so a file is migrated after the files it imports.
+2. For each file, an Omega workflow runs four steps, checkpointed after each one: the **Lamplighter** runs Tirion headless to migrate it, the **Inspector** checks the result, the **Saboteur** attacks it with property tests (old vs new), and the **Night Clerk** commits it (lit) or resets the tree (retry, then held).
+3. A failure teaches the Night Clerk a lesson, kept in Omega memory; later files are given the lessons that match them.
+4. With `--push`, the **SonarQube Watch** pushes in batches and hands SonarQube's findings back to Tirion.
+5. Pull the plug at any point: the ledger and checkpoints are written atomically, and the next start resumes the file in flight at the step it was on.
+6. When the shift ends normally, the Night Clerk writes the dawn briefing, and the Morning Ledger (`runs/morning-ledger.html` and `.md`) shows the night.
+
+## The dawn briefing
+
+At the end of a shift that ends normally (all files done, `--max-files` or `--hours` reached; not after a crash or Ctrl-C), the Night Clerk writes a short morning note for the team, shown at the top of the Morning Ledger: on the dashboard, as a one-line teaser on the 3D city's overlay card, and at the top of `runs/morning-ledger.md`.
+
+1. It gathers the facts from the report, with no model involved: files lit, held, deferred and planned, hours worked, restarts survived, the Saboteur's results, SonarQube's findings found and fixed and the quality gate, lessons learned, held files grouped by the check that stopped them, and the learning curve's first and last hour.
+2. An Omega agent (the model in `LAMPLIGHTER_MODEL`, at most 90 s) turns them into 3 to 5 plain sentences: what got done, what needs you and why, what the crew learned. `<think>` blocks from local models are removed.
+3. The numbers check: the note may only use numbers that are in the facts. A note with any other number, an emoji, or an agent that fails or times out is replaced by a template written from the same facts. Which one was used is recorded (`source: "agent"` or `"template"`).
+
+The briefing is kept in `state/briefing.json`; `tsx src/cli.ts ledger` reuses it without asking the agent again.
+
+## Held files keep Tirion's last attempt
+
+Before the tree is reset after a file's last failed attempt, the Night Clerk saves Tirion's work as a patch (the working tree against HEAD, the new `.ts` file included) in `runs/patches/<path with / as __>.patch`. The ledger records the patch; the dashboard's "Needs a human" table links it, the Markdown ledger too, and the 3D city's window card for a held file shows "Tirion's last attempt": the diff (collapsed) and the command to pick it up, run in the target repo, e.g. `git apply ../lamplighter/runs/patches/source__add.js.patch`.
+
+## Omega traces and Future AGI
+
+The night command sets `OMEGA_TRACE_FILE` to `state/omega-trace.json` unless it is already set, so Omega's runtime records every workflow step, checkpoint, tool call and Night Clerk agent run there. With both `FI_API_KEY` and `FI_SECRET_KEY` set (for example in `.env`), Omega also sends the traces to Future AGI. The dashboard shows how many trace events and workflow checkpoints were recorded, and whether Future AGI tracing was on; the keys are never printed, and Tirion's sandbox gets only the user identity variables, never these keys.
+
+The night log (`runs/night-shift.log`) and `runs/events.jsonl` are meant to be published: they name the target repo by its GitHub name (e.g. `ChiragPatankar/ramda`) and never by an absolute local path.
 
 ## The SonarQube Watch
 
@@ -50,6 +84,23 @@ The project is public, so no token is needed; when `SONAR_TOKEN` is set (for exa
 ## Setup
 
 _Coming soon._
+
+## Run it every night
+
+On macOS, a launchd agent starts the shift at 23:00 every night: `npm run night -- --hours 7 --push` in the lamplighter folder, with its output in `runs/nightly.out.log` and `runs/nightly.err.log`.
+
+```sh
+sh scripts/nightly/install.sh              # fills in this folder and node's, copies it to ~/Library/LaunchAgents, loads it
+sh scripts/nightly/install.sh --uninstall  # unloads and removes it
+```
+
+The template, `scripts/nightly/com.lamplighter.nightly.plist`, holds placeholders (`__LAMPLIGHTER_DIR__`, `__NODE_BIN_DIR__`) that the script fills in; the Mac has to be awake at 23:00.
+
+On Linux, the same with cron (`crontab -e`), with your own paths:
+
+```cron
+0 23 * * * cd /path/to/lamplighter && PATH=/path/to/node/bin:$PATH npm run night -- --hours 7 --push >> runs/nightly.out.log 2>> runs/nightly.err.log
+```
 
 ## License
 

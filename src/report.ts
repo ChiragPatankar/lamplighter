@@ -1,4 +1,5 @@
 import { basename, isAbsolute, posix, relative, win32 } from 'node:path';
+import type { Briefing } from './briefing.ts';
 import { STATUS_LABELS } from './city-data.ts';
 import { toTsPath } from './git.ts';
 import type { LearnedLesson } from './lessons.ts';
@@ -34,6 +35,35 @@ export interface ReportInputs {
   now: Date;
   /** How the report names the target repo; derived from the ledger's path when absent. */
   repo?: RepoIdentity;
+  /** The Night Clerk's dawn briefing of this run, once written. */
+  briefing?: Briefing;
+  /** Held files' last attempts, by ledger path. */
+  patches?: Readonly<Record<string, HeldPatch>>;
+  /** What Omega's trace file holds; absent when it was not read. */
+  omega?: OmegaTraces;
+}
+
+/** A held file's last attempt, kept as a patch file in the runs dir. */
+export interface HeldPatch {
+  /** The patch's file name, e.g. "source__add.js.patch". */
+  file: string;
+  /** Where it is from the Morning Ledger's folder, as a link, e.g. "patches/source__add.js.patch". */
+  href: string;
+  /** Where it is from the target repo, for `git apply`, e.g. "../lamplighter/runs/patches/source__add.js.patch". */
+  applyPath: string;
+  /** The diff itself. */
+  diff: string;
+}
+
+/** Omega's trace of the night, from its trace file. */
+export interface OmegaTraces {
+  /** Whether a trace file was found. */
+  recorded: boolean;
+  events: number;
+  /** Workflow checkpoints among the events. */
+  checkpoints: number;
+  /** Whether the Future AGI keys were set, so Omega sent its traces there too. */
+  futureAgi: boolean;
 }
 
 /** The target repo as a public page may name it: never an absolute path. */
@@ -123,6 +153,8 @@ export interface HeldFile {
   check: string;
   detail: string;
   commit?: string;
+  /** Tirion's last attempt, when one was kept; its diff capped for embedding in the page. */
+  patch?: HeldPatch;
 }
 
 export interface ReportLesson {
@@ -176,9 +208,15 @@ export interface ReportModel {
   incidents: Incident[];
   tirion: TirionUsage;
   sonar: SonarSummary;
+  /** The Night Clerk's dawn briefing; absent until a shift has ended normally. */
+  briefing?: { text: string; source: Briefing['source'] };
+  omega: OmegaTraces;
 }
 
 const HOUR_MS = 3_600_000;
+/** A patch longer than this is cut short in the page; the patch file has all of it. */
+export const PATCH_EMBED_CHARS = 40_000;
+export const PATCH_TRUNCATED = '\n... truncated, see the patch file\n';
 const MAX_DETAIL_CHARS = 160;
 
 /** The events in events.jsonl; a line that is not an event (e.g. cut short by a crash) is skipped. */
@@ -347,10 +385,24 @@ export function describeHold(file: LedgerFile): { check: string; detail: string 
   return { check: 'inspection', detail: firstLine(reason) || 'no reason recorded' };
 }
 
-function heldFiles(ledger: Ledger): HeldFile[] {
+/** A patch as the page embeds it: at most PATCH_EMBED_CHARS, then a note. */
+export function capPatch(diff: string): string {
+  return diff.length > PATCH_EMBED_CHARS ? `${diff.slice(0, PATCH_EMBED_CHARS)}${PATCH_TRUNCATED}` : diff;
+}
+
+function heldFiles(ledger: Ledger, patches: Readonly<Record<string, HeldPatch>>): HeldFile[] {
   return ledger.files
     .filter((file) => file.status === 'held')
-    .map((file) => ({ path: file.path, attempts: file.attempts, ...describeHold(file), commit: file.commit }));
+    .map((file) => {
+      const patch = patches[file.path];
+      return {
+        path: file.path,
+        attempts: file.attempts,
+        ...describeHold(file),
+        commit: file.commit,
+        ...(patch ? { patch: { ...patch, diff: capPatch(patch.diff) } } : {}),
+      };
+    });
 }
 
 function hourOf(start: number, iso: string): number {
@@ -517,8 +569,17 @@ function nightSpan(ledger: Ledger, events: readonly NightEvent[]): { start: numb
   return { start: safeStart, end: Math.max(safeStart, ...times) };
 }
 
+const NO_TRACES: OmegaTraces = { recorded: false, events: 0, checkpoints: 0, futureAgi: false };
+
+/** Whether Future AGI tracing was on, as the night recorded it; else as the inputs say. */
+function omegaTraces(events: readonly NightEvent[], omega: OmegaTraces | undefined): OmegaTraces {
+  const traced = events.filter((event) => event.event === 'tracing' && typeof event.futureAgi === 'boolean').at(-1);
+  const base = omega ?? NO_TRACES;
+  return traced ? { ...base, futureAgi: traced.futureAgi === true } : base;
+}
+
 /** The Morning Ledger's content, from the ledger, the events and the lessons. */
-export function buildReport({ ledger, events, lessons, lines, now, repo }: ReportInputs): ReportModel {
+export function buildReport({ ledger, events, lessons, lines, now, repo, briefing, patches = {}, omega }: ReportInputs): ReportModel {
   const { start, end } = nightSpan(ledger, events);
   const files = ledger.files.map((file) => reportFile(file, start, lines));
   const identity = repo ?? repoIdentity(ledger.run.targetRepo, undefined);
@@ -537,11 +598,13 @@ export function buildReport({ ledger, events, lessons, lines, now, repo }: Repor
     files,
     districts: groupDistricts(files),
     curve: curveWithLessons(learningCurve(ledger), lessons, start),
-    held: heldFiles(ledger),
+    held: heldFiles(ledger, patches),
     lessons: lessons.map(({ text, tags, learnedFrom, failedCheck, learnedAt }) => ({ text, tags, learnedFrom, failedCheck, learnedAt })),
     incidents: incidents(events),
     tirion: tirionUsage(events),
     sonar: sonarSummary(ledger),
+    ...(briefing?.runId === ledger.run.id ? { briefing: { text: briefing.text, source: briefing.source } } : {}),
+    omega: omegaTraces(events, omega),
   };
 }
 
@@ -656,6 +719,32 @@ export function sonarSentence(sonar: SonarSummary): string {
     `${formatNumber(sonar.unanalyzed)} not analyzed in time`,
     `${plural(sonar.batches, 'batch', 'batches')} pushed`,
   ].join(' · ');
+}
+
+/** The briefing's first sentence, short enough for the city's overlay card. */
+export function briefingTeaser(text: string, maxChars = 160): string {
+  const end = text.indexOf('. ');
+  const sentence = end === -1 ? text : text.slice(0, end + 1);
+  return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1)}…` : sentence;
+}
+
+/** Who wrote the briefing, in words. */
+export function briefingSourceText(source: Briefing['source']): string {
+  return source === 'agent' ? 'Written by the Night Clerk, an Omega agent, from the night’s numbers' : 'Written from the night’s numbers';
+}
+
+/** How to pick up a held file's last attempt, run in the target repo. */
+export function patchCommand(patch: Pick<HeldPatch, 'applyPath'>): string {
+  return `git apply ${patch.applyPath}`;
+}
+
+/** "Omega recorded 87 trace events, 21 of them workflow checkpoints. Future AGI tracing: off." */
+export function omegaSentence(omega: OmegaTraces): string {
+  const futureAgi = `Future AGI tracing: ${omega.futureAgi ? 'on (keys set)' : 'off (no keys)'}.`;
+  if (!omega.recorded) {
+    return `No Omega trace file was found for this run. ${futureAgi}`;
+  }
+  return `Omega recorded ${plural(omega.events, 'trace event')}, ${formatNumber(omega.checkpoints)} of them workflow checkpoints. ${futureAgi}`;
 }
 
 /** "Saboteur: survived" in words, or nothing for a file never attacked. */

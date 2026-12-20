@@ -48,11 +48,25 @@ export interface CityFile {
   sonarText: string;
   /** The open findings, one line each. */
   findings: string[];
-  /** Why a held file was held. */
-  held: { check: string; detail: string } | null;
+  /** Why a held file was held, and Tirion's last attempt at it when one was kept. */
+  held: { check: string; detail: string; patch: CityPatch | null } | null;
   commit: string | null;
   /** The migration commit on GitHub, when both the repo and the commit are known. */
   commitUrl: string | null;
+}
+
+/** A held file's last attempt, as a patch: shown as text only, never as markup. */
+export interface CityPatch {
+  /** The patch's file name. */
+  name: string;
+  /** The patch file, relative to the page. */
+  href: string;
+  /** e.g. "git apply ../lamplighter/runs/patches/source__add.js.patch". */
+  command: string;
+  /** Where to run the command, relative to Lamplighter, e.g. "../ramda". */
+  where: string;
+  /** The diff, cut short past a limit. */
+  diff: string;
 }
 
 export interface CityDistrict {

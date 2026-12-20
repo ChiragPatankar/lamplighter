@@ -26,12 +26,15 @@ interface FakeSonarOptions {
   findings?: Record<string, SonarFinding[]>;
   /** Errors thrown by the first requests, one per request. */
   failures?: Error[];
+  /** The quality gate SonarQube reports on each request, the last one repeated; "OK" by default. */
+  gates?: string[];
 }
 
 /** A SonarQube that analyzes the origin the night pushes to; no network. */
 function fakeSonar(repo: string, origin: string, options: FakeSonarOptions = {}): FakeSonar {
   const calls: string[] = [];
   const failures = [...(options.failures ?? [])];
+  const gates = [...(options.gates ?? ['OK'])];
   const originHead = () => git(origin, 'rev-parse', 'main');
   const analyses = options.analyses ?? (() => [{ key: 'A', date: '2026-12-19T01:00:00Z', revision: originHead() }]);
   const request = (call: string) => {
@@ -57,7 +60,7 @@ function fakeSonar(repo: string, origin: string, options: FakeSonarOptions = {})
     },
     async qualityGate() {
       request('gate');
-      return 'OK';
+      return gates.length > 1 ? (gates.shift() as string) : gates[0];
     },
   };
 }
@@ -140,6 +143,23 @@ test('the Watch pushes after every batchSize lit files and at the end of the nig
   ]);
   assert.deepEqual(ledger.sonar?.qualityGate?.status, 'OK');
   assert.deepEqual(sonar.calls.filter((call) => call.startsWith('issues')), ['issues source/a.ts,source/b.ts', 'issues source/c.ts']);
+  // Read after each batch and at the end of the night, but logged only when first known.
+  assert.equal(sonar.calls.filter((call) => call === 'gate').length, 3);
+  assert.equal(log.lines.filter((line) => line.startsWith('[sonar] quality gate')).length, 1);
+});
+
+test('the quality gate is logged when first known and when it changes, and always recorded on the ledger', async () => {
+  const s = setup();
+  const log = memoryLog();
+  const sonar = fakeSonar(s.repo, s.origin, { gates: ['OK', 'ERROR', 'ERROR'] });
+
+  await runNight({ config: config(s, { batchSize: 2 }), stateDir: s.stateDir, log, push: true, sonar, ...fakeTime() });
+
+  assert.deepEqual(
+    log.lines.filter((line) => line.startsWith('[sonar] quality gate')),
+    ['[sonar] quality gate on main: OK', '[sonar] quality gate on main: ERROR'],
+  );
+  assert.equal(ledgerOf(s).sonar?.qualityGate?.status, 'ERROR');
 });
 
 test('an analysis of a later commit covers the batches it skipped', async () => {

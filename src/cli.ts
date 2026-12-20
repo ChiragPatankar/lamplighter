@@ -5,12 +5,14 @@ import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from './crew.ts';
 import { execBlocking, sleepBlocking } from './exec.ts';
 import { stopTirion } from './lamplighter.ts';
+import { agentBriefingWriter } from './briefing.ts';
 import { agentLessonWriter, type CrewLessons, DEFAULT_LESSON_MODEL, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { createNightLog, type NightLog } from './log.ts';
 import { writeMorningLedger } from './morning.ts';
 import { runNight } from './night.ts';
 import { resolveInside } from './paths.ts';
 import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
+import { defaultTraceFile } from './traces.ts';
 
 const USAGE = `Usage:
   tsx src/cli.ts night [--config ${DEFAULT_CONFIG_FILE}] [--max-files N] [--hours H] [--pace-seconds S]
@@ -82,15 +84,22 @@ async function stopRunningTirion(stateDir: string, log: NightLog): Promise<void>
   }
 }
 
+/** The Night Clerk's model, from LAMPLIGHTER_MODEL. */
+function clerkModel(): string {
+  return process.env.LAMPLIGHTER_MODEL || DEFAULT_LESSON_MODEL;
+}
+
 /** Lessons kept in Omega memory under the state directory, written by the model in LAMPLIGHTER_MODEL. */
 function crewLessons(stateDir: string): CrewLessons {
   return {
     book: new LessonBook(join(stateDir, LESSONS_FILE)),
-    writer: agentLessonWriter(process.env.LAMPLIGHTER_MODEL || DEFAULT_LESSON_MODEL),
+    writer: agentLessonWriter(clerkModel()),
   };
 }
 
 async function night(values: Values): Promise<void> {
+  // Before any Omega runtime exists (the .env is already loaded): each runtime picks its trace sink when it is built.
+  defaultTraceFile(values['state-dir']);
   const config = loadConfig(values.config);
   if (!values.saboteur) {
     config.saboteur = { ...config.saboteur, enabled: false };
@@ -109,6 +118,7 @@ async function night(values: Values): Promise<void> {
     effort: values.effort,
     push: values.push,
     lessons: crewLessons(values['state-dir']),
+    briefing: { writer: agentBriefingWriter(clerkModel()) },
   };
   const log = createNightLog(values['runs-dir']);
   for (const [signal, code] of [

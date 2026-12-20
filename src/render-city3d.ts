@@ -1,13 +1,15 @@
 import { buildSync } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import type { CityData, CityFile, CitySonar } from './city-data.ts';
+import type { CityData, CityFile, CityPatch, CitySonar } from './city-data.ts';
 import {
   fileDurationText,
   fileStatusText,
   findingText,
   formatClock,
   formatOffset,
+  type HeldFile,
   headline,
+  patchCommand,
   plural,
   type ReportFile,
   type ReportModel,
@@ -94,6 +96,11 @@ function citySonar(sonar: ReportSonar | undefined): CitySonar | null {
   return sonar ? { status: sonar.status, issues: sonar.issues, fixed: sonar.fixed, fixAttempts: sonar.fixAttempts } : null;
 }
 
+function cityPatch(held: HeldFile, repoLocation: string): CityPatch | null {
+  const { patch } = held;
+  return patch ? { name: patch.file, href: patch.href, command: patchCommand(patch), where: repoLocation, diff: patch.diff } : null;
+}
+
 function finishedText(file: ReportFile, start: number, offset: number): string | null {
   const done = file.status !== 'pending' && file.status !== 'in_progress';
   return done && file.finishedAt !== undefined ? formatClock(start + file.finishedAt, offset) : null;
@@ -119,7 +126,7 @@ function cityFile(model: ReportModel, file: ReportFile, district: number, offset
     sonar: citySonar(file.sonar),
     sonarText: sonarStatusText(file.sonar),
     findings: (file.sonar?.issues ?? []).map(findingText),
-    held: file.status === 'held' && held ? { check: held.check, detail: held.detail } : null,
+    held: file.status === 'held' && held ? { check: held.check, detail: held.detail, patch: cityPatch(held, model.repoLocation) } : null,
     commit: file.commit ?? null,
     commitUrl: commitUrl(model.repoGithub, file.commit),
   };

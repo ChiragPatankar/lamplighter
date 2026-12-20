@@ -3,6 +3,7 @@ import type { Crew, InspectionResult, LamplightResult, RecordResult, SabotageRes
 import { commitAll, headMessage, headSha, resetWorkingTree, toTsPath } from './git.ts';
 import { learnFromFailure } from './lessons.ts';
 import { refreshMorningLedger } from './morning.ts';
+import { saveLastAttempt } from './patches.ts';
 import { type LedgerFile, markFile, saveLedger } from './state.ts';
 
 export function commitMessage(path: string): string {
@@ -87,6 +88,7 @@ async function recordLit(crew: Crew, file: LedgerFile, now: Date): Promise<Recor
     durationMs,
     reason: undefined,
     inspectionFailure: undefined,
+    patch: undefined,
   });
   crew.log.line('nightclerk', `lit ${file.path} -> ${toTsPath(file.path)} (${commit.slice(0, 7)}, ${formatSeconds(durationMs)})`);
   return { path: file.path, status: 'lit', commit };
@@ -99,11 +101,17 @@ function recordDeferred(crew: Crew, file: LedgerFile, reason: string): RecordRes
   return { path: file.path, status: 'deferred', reason };
 }
 
-function recordFailure(crew: Crew, file: LedgerFile, reason: string, now: Date): RecordResult {
-  const status = file.attempts >= crew.config.maxAttempts ? 'held' : 'pending';
+/** Whether this failed attempt was the file's last: it will be held. */
+function isLastAttempt(crew: Crew, file: LedgerFile): boolean {
+  return file.attempts >= crew.config.maxAttempts;
+}
+
+function recordFailure(crew: Crew, file: LedgerFile, reason: string, now: Date, patch: string | undefined): RecordResult {
+  const status = isLastAttempt(crew, file) ? 'held' : 'pending';
   markFile(crew.ledger, file.path, {
     status,
     reason,
+    patch,
     inspectionFailure: reason,
     finishedAt: now.toISOString(),
     durationMs: elapsedMs(file, now),
@@ -134,8 +142,10 @@ export async function record(
   const failure = failureOf(lamplight, inspection, sabotage);
   let result: RecordResult;
   if (failure) {
+    // The last attempt's work is kept for a human before the reset throws it away.
+    const patch = !failure.deferred && isLastAttempt(crew, file) ? await saveLastAttempt(crew, path) : undefined;
     await resetWorkingTree(crew.exec, crew.config.repo, crew.config.include);
-    result = failure.deferred ? recordDeferred(crew, file, failure.reason) : recordFailure(crew, file, failure.reason, now);
+    result = failure.deferred ? recordDeferred(crew, file, failure.reason) : recordFailure(crew, file, failure.reason, now, patch);
   } else {
     result = await recordLit(crew, file, now);
   }
