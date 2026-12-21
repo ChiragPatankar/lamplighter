@@ -2942,3 +2942,1176 @@
 2026-12-21T16:56:46Z [crew] shift ended (hours up): 268 files this shift; 369 planned, 274 lit, 0 held, 0 deferred, 95 pending
 2026-12-21T16:57:35Z [nightclerk] wrote the dawn briefing
 2026-12-21T16:57:39Z [nightclerk] posted the morning report on pull request #4 in ChiragPatankar/ramda, with "Last night" in its description
+2026-12-21T17:39:58Z [crew] resuming run night-2026-12-21T09:10:03.542Z (resume #6)
+2026-12-21T17:39:58Z [crew] shift started: 369 planned, 274 lit, 0 held, resuming at file 275
+2026-12-21T17:39:58Z [crew] Omega traces written to omega-trace.json; Future AGI tracing off
+2026-12-21T17:39:58Z [sonar] watching ChiragPatankar_ramda: pushing every 8 lit files to night-shift; master moves only once SonarQube passes them
+2026-12-21T17:39:59Z [sonar] source/mean.ts is clean now
+2026-12-21T17:39:59Z [sonar] source/median.ts is clean now
+2026-12-21T17:39:59Z [sonar] source/tail.ts is clean now
+2026-12-21T17:39:59Z [sonar] source/pipeWith.ts is clean now
+2026-12-21T17:39:59Z [sonar] source/composeWith.ts is clean now
+2026-12-21T17:39:59Z [sonar] source/take.ts is clean now
+2026-12-21T17:39:59Z [sonar] batch 35 analyzed: 1 clean, 6 fixed, 1 with 1 finding
+2026-12-21T17:39:59Z [sonar] master waits: source/dropLast.ts has 1 SonarQube finding (fix queued)
+2026-12-21T17:40:00Z [sonar] Tirion fixing 1 SonarQube finding in source/dropLast.ts
+2026-12-21T17:40:14Z [inspector] source/dropLast.ts: SonarQube fix passed
+2026-12-21T17:40:14Z [nightclerk] committed the SonarQube fix for source/dropLast.ts (9d3960a); it goes out with the next push
+2026-12-21T17:40:14Z [sonar] master waits: source/dropLast.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T17:40:14Z [sonar] settling: master is 33 batches behind, pausing new files until SonarQube passes the fixes
+2026-12-21T17:40:16Z [sonar] pushed batch 36 (1 file, 9d3960a) to night-shift; SonarQube will analyze it
+2026-12-21T17:41:17Z [sonar] source/dropLast.ts is clean now
+2026-12-21T17:41:17Z [sonar] batch 36 analyzed: 0 clean, 1 fixed
+2026-12-21T17:41:19Z [sonar] merged batches 3–36 (258 files) into master at 9d3960a: SonarQube passed them
+2026-12-21T17:41:19Z [sonar] pull request #4 is merged with all of it; the next push opens a new one
+2026-12-21T17:41:19Z [sonar] settled: merged batches 3–36 (258 files) into master
+2026-12-21T17:41:19Z [lamplighter] lighting source/takeLast.js (attempt 1)
+2026-12-21T17:41:45Z [lamplighter] source/takeLast.js: done
+2026-12-21T17:41:47Z [inspector] source/takeLast.js: passed
+2026-12-21T17:41:47Z [saboteur] attacking source/takeLast.ts
+2026-12-21T17:42:03Z [saboteur] source/takeLast.ts survived 200 random inputs
+2026-12-21T17:42:03Z [nightclerk] lit source/takeLast.js -> source/takeLast.ts (4ee426d, 44s)
+2026-12-21T17:42:03Z [crew] file 275/369 · 275 lit · 0 held
+2026-12-21T17:42:19Z [lamplighter] lighting source/takeLastWhile.js (attempt 1)
+2026-12-21T17:42:42Z [lamplighter] source/takeLastWhile.js: done
+2026-12-21T17:42:44Z [inspector] source/takeLastWhile.js: passed
+2026-12-21T17:42:44Z [saboteur] attacking source/takeLastWhile.ts
+2026-12-21T17:43:02Z [saboteur] source/takeLastWhile.ts survived 200 random inputs
+2026-12-21T17:43:02Z [nightclerk] lit source/takeLastWhile.js -> source/takeLastWhile.ts (8d8a2c2, 43s)
+2026-12-21T17:43:02Z [crew] file 276/369 · 276 lit · 0 held
+2026-12-21T17:43:17Z [lamplighter] lighting source/takeWhile.js (attempt 1)
+2026-12-21T17:43:29Z [lamplighter] source/takeWhile.js: done
+2026-12-21T17:43:30Z [inspector] source/takeWhile.js: passed
+2026-12-21T17:43:30Z [saboteur] attacking source/takeWhile.ts
+2026-12-21T17:43:51Z [saboteur] source/takeWhile.ts survived 200 random inputs
+2026-12-21T17:43:51Z [nightclerk] lit source/takeWhile.js -> source/takeWhile.ts (c81b250, 34s)
+2026-12-21T17:43:51Z [crew] file 277/369 · 277 lit · 0 held
+2026-12-21T17:44:06Z [lamplighter] lighting source/tap.js (attempt 1)
+2026-12-21T17:44:16Z [lamplighter] source/tap.js: done
+2026-12-21T17:44:18Z [inspector] source/tap.js: passed
+2026-12-21T17:44:18Z [saboteur] attacking source/tap.ts
+2026-12-21T17:44:40Z [saboteur] source/tap.ts survived 200 random inputs
+2026-12-21T17:44:40Z [nightclerk] lit source/tap.js -> source/tap.ts (31f03be, 34s)
+2026-12-21T17:44:40Z [crew] file 278/369 · 278 lit · 0 held
+2026-12-21T17:44:55Z [lamplighter] recalled 1 lesson for source/thunkify.js
+2026-12-21T17:44:55Z [lamplighter] lighting source/thunkify.js (attempt 1)
+2026-12-21T17:45:13Z [lamplighter] source/thunkify.js: done
+2026-12-21T17:45:14Z [inspector] source/thunkify.js: passed
+2026-12-21T17:45:15Z [saboteur] attacking source/thunkify.ts
+2026-12-21T17:45:42Z [saboteur] source/thunkify.ts survived 200 random inputs
+2026-12-21T17:45:42Z [nightclerk] lit source/thunkify.js -> source/thunkify.ts (319d15f, 47s)
+2026-12-21T17:45:42Z [crew] file 279/369 · 279 lit · 0 held
+2026-12-21T17:45:58Z [lamplighter] recalled 1 lesson for source/times.js
+2026-12-21T17:45:58Z [lamplighter] lighting source/times.js (attempt 1)
+2026-12-21T17:46:22Z [lamplighter] source/times.js: done
+2026-12-21T17:46:24Z [inspector] source/times.js: passed
+2026-12-21T17:46:24Z [saboteur] attacking source/times.ts
+2026-12-21T17:46:47Z [saboteur] source/times.ts survived 200 random inputs
+2026-12-21T17:46:47Z [nightclerk] lit source/times.js -> source/times.ts (5c9e566, 50s)
+2026-12-21T17:46:48Z [crew] file 280/369 · 280 lit · 0 held
+2026-12-21T17:47:03Z [lamplighter] lighting source/repeat.js (attempt 1)
+2026-12-21T17:47:19Z [lamplighter] source/repeat.js: done
+2026-12-21T17:47:21Z [inspector] source/repeat.js: passed
+2026-12-21T17:47:21Z [saboteur] attacking source/repeat.ts
+2026-12-21T17:47:36Z [saboteur] source/repeat.ts survived 200 random inputs
+2026-12-21T17:47:36Z [nightclerk] lit source/repeat.js -> source/repeat.ts (215bae5, 34s)
+2026-12-21T17:47:36Z [crew] file 281/369 · 281 lit · 0 held
+2026-12-21T17:47:51Z [lamplighter] recalled 2 lessons for source/toPairs.js
+2026-12-21T17:47:51Z [lamplighter] lighting source/toPairs.js (attempt 1)
+2026-12-21T17:48:08Z [lamplighter] source/toPairs.js: done
+2026-12-21T17:48:09Z [inspector] source/toPairs.js: passed
+2026-12-21T17:48:09Z [saboteur] attacking source/toPairs.ts
+2026-12-21T17:48:30Z [saboteur] source/toPairs.ts survived 200 random inputs
+2026-12-21T17:48:30Z [nightclerk] lit source/toPairs.js -> source/toPairs.ts (a8411b5, 38s)
+2026-12-21T17:48:30Z [crew] file 282/369 · 282 lit · 0 held
+2026-12-21T17:48:32Z [sonar] pushed batch 37 (8 files, a8411b5) to night-shift; SonarQube will analyze it
+2026-12-21T17:48:35Z [sonar] opened pull request #5 from night-shift into master in ChiragPatankar/ramda; SonarQube analyzes it after every push
+2026-12-21T17:48:50Z [sonar] master waits: SonarQube has not analyzed batch 37 yet
+2026-12-21T17:48:50Z [lamplighter] recalled 2 lessons for source/toPairsIn.js
+2026-12-21T17:48:50Z [lamplighter] lighting source/toPairsIn.js (attempt 1)
+2026-12-21T17:49:03Z [lamplighter] source/toPairsIn.js: done
+2026-12-21T17:49:04Z [inspector] source/toPairsIn.js: passed
+2026-12-21T17:49:04Z [saboteur] attacking source/toPairsIn.ts
+2026-12-21T17:49:17Z [saboteur] source/toPairsIn.ts survived 200 random inputs
+2026-12-21T17:49:17Z [nightclerk] lit source/toPairsIn.js -> source/toPairsIn.ts (4f44b27, 27s)
+2026-12-21T17:49:17Z [crew] file 283/369 · 283 lit · 0 held
+2026-12-21T17:49:33Z [sonar] quality gate on pull request #5: OK
+2026-12-21T17:49:34Z [sonar] batch 37 analyzed: 0 clean, 8 with 9 findings
+2026-12-21T17:49:34Z [sonar] master waits: source/takeLast.ts has 1 SonarQube finding (fix queued)
+2026-12-21T17:49:34Z [sonar] Tirion fixing 1 SonarQube finding in source/takeLast.ts
+2026-12-21T17:49:45Z [inspector] source/takeLast.ts: SonarQube fix passed
+2026-12-21T17:49:45Z [nightclerk] committed the SonarQube fix for source/takeLast.ts (8aaf527); it goes out with the next push
+2026-12-21T17:49:45Z [sonar] Tirion fixing 1 SonarQube finding in source/takeLastWhile.ts
+2026-12-21T17:49:58Z [inspector] source/takeLastWhile.ts: SonarQube fix passed
+2026-12-21T17:49:59Z [nightclerk] committed the SonarQube fix for source/takeLastWhile.ts (c526126); it goes out with the next push
+2026-12-21T17:49:59Z [sonar] Tirion fixing 1 SonarQube finding in source/takeWhile.ts
+2026-12-21T17:50:10Z [inspector] source/takeWhile.ts: SonarQube fix passed
+2026-12-21T17:50:10Z [nightclerk] committed the SonarQube fix for source/takeWhile.ts (37d4b89); it goes out with the next push
+2026-12-21T17:50:10Z [sonar] Tirion fixing 1 SonarQube finding in source/tap.ts
+2026-12-21T17:50:21Z [inspector] source/tap.ts: SonarQube fix passed
+2026-12-21T17:50:21Z [nightclerk] committed the SonarQube fix for source/tap.ts (e4fec51); it goes out with the next push
+2026-12-21T17:50:21Z [sonar] Tirion fixing 1 SonarQube finding in source/thunkify.ts
+2026-12-21T17:50:33Z [inspector] source/thunkify.ts: SonarQube fix passed
+2026-12-21T17:50:33Z [nightclerk] committed the SonarQube fix for source/thunkify.ts (bbb4ab2); it goes out with the next push
+2026-12-21T17:50:33Z [sonar] Tirion fixing 2 SonarQube findings in source/times.ts
+2026-12-21T17:50:45Z [inspector] source/times.ts: SonarQube fix passed
+2026-12-21T17:50:45Z [nightclerk] committed the SonarQube fix for source/times.ts (a5dca6a); it goes out with the next push
+2026-12-21T17:50:45Z [sonar] Tirion fixing 1 SonarQube finding in source/repeat.ts
+2026-12-21T17:50:58Z [inspector] source/repeat.ts: SonarQube fix passed
+2026-12-21T17:50:58Z [nightclerk] committed the SonarQube fix for source/repeat.ts (0d067aa); it goes out with the next push
+2026-12-21T17:50:58Z [sonar] Tirion fixing 1 SonarQube finding in source/toPairs.ts
+2026-12-21T17:51:10Z [inspector] source/toPairs.ts: SonarQube fix passed
+2026-12-21T17:51:10Z [nightclerk] committed the SonarQube fix for source/toPairs.ts (f4f48ce); it goes out with the next push
+2026-12-21T17:51:10Z [sonar] master waits: source/takeLast.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T17:51:10Z [lamplighter] recalled 1 lesson for source/toString.js
+2026-12-21T17:51:10Z [lamplighter] lighting source/toString.js (attempt 1)
+2026-12-21T17:51:25Z [lamplighter] source/toString.js: done
+2026-12-21T17:51:27Z [inspector] source/toString.js: passed
+2026-12-21T17:51:27Z [saboteur] attacking source/toString.ts
+2026-12-21T17:51:48Z [saboteur] source/toString.ts survived 200 random inputs
+2026-12-21T17:51:48Z [nightclerk] lit source/toString.js -> source/toString.ts (56d7f59, 37s)
+2026-12-21T17:51:48Z [crew] file 284/369 · 284 lit · 0 held
+2026-12-21T17:52:03Z [lamplighter] recalled 1 lesson for source/concat.js
+2026-12-21T17:52:03Z [lamplighter] lighting source/concat.js (attempt 1)
+2026-12-21T17:52:21Z [lamplighter] source/concat.js: done
+2026-12-21T17:52:23Z [inspector] source/concat.js: passed
+2026-12-21T17:52:23Z [saboteur] attacking source/concat.ts
+2026-12-21T17:52:39Z [saboteur] source/concat.ts survived 200 random inputs
+2026-12-21T17:52:39Z [nightclerk] lit source/concat.js -> source/concat.ts (c6e2d1b, 36s)
+2026-12-21T17:52:39Z [crew] file 285/369 · 285 lit · 0 held
+2026-12-21T17:52:54Z [lamplighter] recalled 1 lesson for source/invoker.js
+2026-12-21T17:52:54Z [lamplighter] lighting source/invoker.js (attempt 1)
+2026-12-21T17:53:12Z [lamplighter] source/invoker.js: done
+2026-12-21T17:53:14Z [inspector] source/invoker.js: passed
+2026-12-21T17:53:14Z [saboteur] attacking source/invoker.ts
+2026-12-21T17:53:36Z [saboteur] source/invoker.ts survived 200 random inputs
+2026-12-21T17:53:36Z [nightclerk] lit source/invoker.js -> source/invoker.ts (ee9def7, 41s)
+2026-12-21T17:53:36Z [crew] file 286/369 · 286 lit · 0 held
+2026-12-21T17:53:51Z [lamplighter] recalled 1 lesson for source/join.js
+2026-12-21T17:53:51Z [lamplighter] lighting source/join.js (attempt 1)
+2026-12-21T17:54:08Z [lamplighter] source/join.js: done
+2026-12-21T17:54:09Z [inspector] source/join.js: passed
+2026-12-21T17:54:09Z [saboteur] attacking source/join.ts
+2026-12-21T17:54:26Z [saboteur] source/join.ts survived 200 random inputs
+2026-12-21T17:54:26Z [nightclerk] lit source/join.js -> source/join.ts (88870b4, 36s)
+2026-12-21T17:54:27Z [crew] file 287/369 · 287 lit · 0 held
+2026-12-21T17:54:42Z [lamplighter] lighting source/max.js (attempt 1)
+2026-12-21T17:55:04Z [lamplighter] source/max.js: done
+2026-12-21T17:55:06Z [inspector] source/max.js: passed
+2026-12-21T17:55:06Z [saboteur] attacking source/max.ts
+2026-12-21T17:55:19Z [saboteur] source/max.ts survived 200 random inputs
+2026-12-21T17:55:19Z [nightclerk] lit source/max.js -> source/max.ts (7186d73, 37s)
+2026-12-21T17:55:19Z [crew] file 288/369 · 288 lit · 0 held
+2026-12-21T17:55:34Z [lamplighter] recalled 1 lesson for source/allPass.js
+2026-12-21T17:55:34Z [lamplighter] lighting source/allPass.js (attempt 1)
+2026-12-21T17:55:53Z [lamplighter] source/allPass.js: done
+2026-12-21T17:55:55Z [inspector] source/allPass.js: passed
+2026-12-21T17:55:55Z [saboteur] attacking source/allPass.ts
+2026-12-21T17:56:14Z [saboteur] source/allPass.ts survived 200 random inputs
+2026-12-21T17:56:14Z [nightclerk] lit source/allPass.js -> source/allPass.ts (2b04508, 40s)
+2026-12-21T17:56:14Z [crew] file 289/369 · 289 lit · 0 held
+2026-12-21T17:56:29Z [lamplighter] recalled 1 lesson for source/anyPass.js
+2026-12-21T17:56:29Z [lamplighter] lighting source/anyPass.js (attempt 1)
+2026-12-21T17:56:43Z [lamplighter] source/anyPass.js: done
+2026-12-21T17:56:44Z [inspector] source/anyPass.js: passed
+2026-12-21T17:56:44Z [saboteur] attacking source/anyPass.ts
+2026-12-21T17:57:06Z [saboteur] source/anyPass.ts survived 200 random inputs
+2026-12-21T17:57:06Z [nightclerk] lit source/anyPass.js -> source/anyPass.ts (721d6a7, 37s)
+2026-12-21T17:57:06Z [crew] file 290/369 · 290 lit · 0 held
+2026-12-21T17:57:08Z [sonar] pushed batch 38 (16 files, 721d6a7) to night-shift; SonarQube will analyze it
+2026-12-21T17:57:23Z [lamplighter] recalled 2 lessons for source/cond.js
+2026-12-21T17:57:23Z [lamplighter] lighting source/cond.js (attempt 1)
+2026-12-21T17:57:41Z [lamplighter] source/cond.js: done
+2026-12-21T17:57:43Z [inspector] source/cond.js: passed
+2026-12-21T17:57:43Z [saboteur] attacking source/cond.ts
+2026-12-21T17:58:00Z [saboteur] source/cond.ts survived 200 random inputs
+2026-12-21T17:58:00Z [nightclerk] lit source/cond.js -> source/cond.ts (1a988ef, 37s)
+2026-12-21T17:58:00Z [crew] file 291/369 · 291 lit · 0 held
+2026-12-21T17:58:16Z [sonar] source/takeLast.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/takeLastWhile.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/takeWhile.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/tap.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/thunkify.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/times.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/repeat.ts is clean now
+2026-12-21T17:58:16Z [sonar] source/toPairs.ts is clean now
+2026-12-21T17:58:16Z [sonar] batch 38 analyzed: 0 clean, 8 fixed, 8 with 8 findings
+2026-12-21T17:58:16Z [sonar] master waits: source/toPairsIn.ts has 1 SonarQube finding (fix queued)
+2026-12-21T17:58:16Z [sonar] Tirion fixing 1 SonarQube finding in source/toPairsIn.ts
+2026-12-21T17:58:29Z [inspector] source/toPairsIn.ts: SonarQube fix passed
+2026-12-21T17:58:29Z [nightclerk] committed the SonarQube fix for source/toPairsIn.ts (a341642); it goes out with the next push
+2026-12-21T17:58:29Z [sonar] Tirion fixing 1 SonarQube finding in source/toString.ts
+2026-12-21T17:58:40Z [inspector] source/toString.ts: SonarQube fix passed
+2026-12-21T17:58:40Z [nightclerk] committed the SonarQube fix for source/toString.ts (b91dcb3); it goes out with the next push
+2026-12-21T17:58:40Z [sonar] Tirion fixing 1 SonarQube finding in source/concat.ts
+2026-12-21T17:58:51Z [inspector] source/concat.ts: SonarQube fix passed
+2026-12-21T17:58:52Z [nightclerk] committed the SonarQube fix for source/concat.ts (d810087); it goes out with the next push
+2026-12-21T17:58:52Z [sonar] Tirion fixing 1 SonarQube finding in source/invoker.ts
+2026-12-21T17:59:05Z [inspector] source/invoker.ts: SonarQube fix passed
+2026-12-21T17:59:05Z [nightclerk] committed the SonarQube fix for source/invoker.ts (cdc620c); it goes out with the next push
+2026-12-21T17:59:06Z [sonar] Tirion fixing 1 SonarQube finding in source/join.ts
+2026-12-21T17:59:15Z [inspector] source/join.ts: SonarQube fix passed
+2026-12-21T17:59:16Z [nightclerk] committed the SonarQube fix for source/join.ts (b65e092); it goes out with the next push
+2026-12-21T17:59:16Z [sonar] Tirion fixing 1 SonarQube finding in source/max.ts
+2026-12-21T17:59:26Z [inspector] source/max.ts: SonarQube fix passed
+2026-12-21T17:59:26Z [nightclerk] committed the SonarQube fix for source/max.ts (7c84101); it goes out with the next push
+2026-12-21T17:59:26Z [sonar] Tirion fixing 1 SonarQube finding in source/allPass.ts
+2026-12-21T17:59:37Z [inspector] source/allPass.ts: SonarQube fix passed
+2026-12-21T17:59:37Z [nightclerk] committed the SonarQube fix for source/allPass.ts (055b47d); it goes out with the next push
+2026-12-21T17:59:37Z [sonar] Tirion fixing 1 SonarQube finding in source/anyPass.ts
+2026-12-21T17:59:49Z [inspector] source/anyPass.ts: SonarQube fix passed
+2026-12-21T17:59:49Z [nightclerk] committed the SonarQube fix for source/anyPass.ts (fb4d6dc); it goes out with the next push
+2026-12-21T17:59:49Z [sonar] master waits: source/toPairsIn.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T17:59:49Z [lamplighter] lighting source/converge.js (attempt 1)
+2026-12-21T18:00:08Z [lamplighter] source/converge.js: done
+2026-12-21T18:00:10Z [inspector] source/converge.js: passed
+2026-12-21T18:00:10Z [saboteur] attacking source/converge.ts
+2026-12-21T18:00:48Z [saboteur] source/converge.ts survived 200 random inputs
+2026-12-21T18:00:48Z [nightclerk] lit source/converge.js -> source/converge.ts (e4c840a, 60s)
+2026-12-21T18:00:49Z [crew] file 292/369 · 292 lit · 0 held
+2026-12-21T18:01:04Z [lamplighter] lighting source/juxt.js (attempt 1)
+2026-12-21T18:01:17Z [lamplighter] source/juxt.js: done
+2026-12-21T18:01:18Z [inspector] source/juxt.js: passed
+2026-12-21T18:01:18Z [saboteur] attacking source/juxt.ts
+2026-12-21T18:01:41Z [saboteur] source/juxt.ts survived 200 random inputs
+2026-12-21T18:01:41Z [nightclerk] lit source/juxt.js -> source/juxt.ts (e91559b, 38s)
+2026-12-21T18:01:41Z [crew] file 293/369 · 293 lit · 0 held
+2026-12-21T18:01:57Z [lamplighter] lighting source/maxBy.js (attempt 1)
+2026-12-21T18:02:12Z [lamplighter] source/maxBy.js: done
+2026-12-21T18:02:14Z [inspector] source/maxBy.js: passed
+2026-12-21T18:02:14Z [saboteur] attacking source/maxBy.ts
+2026-12-21T18:02:43Z [saboteur] source/maxBy.ts survived 200 random inputs
+2026-12-21T18:02:43Z [nightclerk] lit source/maxBy.js -> source/maxBy.ts (b37d7d9, 47s)
+2026-12-21T18:02:43Z [crew] file 294/369 · 294 lit · 0 held
+2026-12-21T18:02:58Z [lamplighter] lighting source/min.js (attempt 1)
+2026-12-21T18:03:13Z [lamplighter] source/min.js: done
+2026-12-21T18:03:15Z [inspector] source/min.js: passed
+2026-12-21T18:03:15Z [saboteur] attacking source/min.ts
+2026-12-21T18:03:33Z [saboteur] source/min.ts survived 200 random inputs
+2026-12-21T18:03:33Z [nightclerk] lit source/min.js -> source/min.ts (6d64811, 35s)
+2026-12-21T18:03:33Z [crew] file 295/369 · 295 lit · 0 held
+2026-12-21T18:03:48Z [lamplighter] lighting source/minBy.js (attempt 1)
+2026-12-21T18:04:00Z [lamplighter] source/minBy.js: done
+2026-12-21T18:04:02Z [inspector] source/minBy.js: passed
+2026-12-21T18:04:02Z [saboteur] attacking source/minBy.ts
+2026-12-21T18:04:18Z [saboteur] source/minBy.ts survived 200 random inputs
+2026-12-21T18:04:18Z [nightclerk] lit source/minBy.js -> source/minBy.ts (ec8b9fe, 30s)
+2026-12-21T18:04:18Z [crew] file 296/369 · 296 lit · 0 held
+2026-12-21T18:04:33Z [lamplighter] recalled 2 lessons for source/partition.js
+2026-12-21T18:04:33Z [lamplighter] lighting source/partition.js (attempt 1)
+2026-12-21T18:04:46Z [lamplighter] source/partition.js: done
+2026-12-21T18:04:48Z [inspector] source/partition.js: passed
+2026-12-21T18:04:48Z [saboteur] attacking source/partition.ts
+2026-12-21T18:05:03Z [saboteur] source/partition.ts survived 200 random inputs
+2026-12-21T18:05:03Z [nightclerk] lit source/partition.js -> source/partition.ts (d042b5f, 30s)
+2026-12-21T18:05:03Z [crew] file 297/369 · 297 lit · 0 held
+2026-12-21T18:05:18Z [lamplighter] lighting source/split.js (attempt 1)
+2026-12-21T18:05:33Z [lamplighter] source/split.js: done
+2026-12-21T18:05:35Z [inspector] source/split.js: passed
+2026-12-21T18:05:35Z [saboteur] attacking source/split.ts
+2026-12-21T18:05:50Z [saboteur] source/split.ts survived 200 random inputs
+2026-12-21T18:05:50Z [nightclerk] lit source/split.js -> source/split.ts (5b572e9, 32s)
+2026-12-21T18:05:51Z [crew] file 298/369 · 298 lit · 0 held
+2026-12-21T18:05:52Z [sonar] pushed batch 39 (16 files, 5b572e9) to night-shift; SonarQube will analyze it
+2026-12-21T18:06:08Z [sonar] settling: master is 3 batches behind, pausing new files until SonarQube passes the fixes
+2026-12-21T18:06:53Z [sonar] source/toPairsIn.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/toString.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/concat.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/invoker.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/join.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/max.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/allPass.ts is clean now
+2026-12-21T18:06:53Z [sonar] source/anyPass.ts is clean now
+2026-12-21T18:06:53Z [sonar] batch 39 analyzed: 1 clean, 8 fixed, 7 with 7 findings
+2026-12-21T18:06:53Z [sonar] master waits: source/cond.ts has 1 SonarQube finding (fix queued)
+2026-12-21T18:06:53Z [sonar] Tirion fixing 1 SonarQube finding in source/cond.ts
+2026-12-21T18:07:04Z [inspector] source/cond.ts: SonarQube fix passed
+2026-12-21T18:07:04Z [nightclerk] committed the SonarQube fix for source/cond.ts (73b01ec); it goes out with the next push
+2026-12-21T18:07:04Z [sonar] Tirion fixing 1 SonarQube finding in source/converge.ts
+2026-12-21T18:07:16Z [inspector] source/converge.ts: SonarQube fix passed
+2026-12-21T18:07:16Z [nightclerk] committed the SonarQube fix for source/converge.ts (47f743b); it goes out with the next push
+2026-12-21T18:07:16Z [sonar] Tirion fixing 1 SonarQube finding in source/juxt.ts
+2026-12-21T18:07:27Z [inspector] source/juxt.ts: SonarQube fix passed
+2026-12-21T18:07:27Z [nightclerk] committed the SonarQube fix for source/juxt.ts (9f26af6); it goes out with the next push
+2026-12-21T18:07:27Z [sonar] Tirion fixing 1 SonarQube finding in source/maxBy.ts
+2026-12-21T18:07:39Z [inspector] source/maxBy.ts: SonarQube fix passed
+2026-12-21T18:07:39Z [nightclerk] committed the SonarQube fix for source/maxBy.ts (278e72b); it goes out with the next push
+2026-12-21T18:07:39Z [sonar] Tirion fixing 1 SonarQube finding in source/minBy.ts
+2026-12-21T18:07:51Z [inspector] source/minBy.ts: SonarQube fix passed
+2026-12-21T18:07:51Z [nightclerk] committed the SonarQube fix for source/minBy.ts (53414b3); it goes out with the next push
+2026-12-21T18:07:51Z [sonar] Tirion fixing 1 SonarQube finding in source/partition.ts
+2026-12-21T18:08:02Z [inspector] source/partition.ts: SonarQube fix passed
+2026-12-21T18:08:02Z [nightclerk] committed the SonarQube fix for source/partition.ts (b9b3474); it goes out with the next push
+2026-12-21T18:08:02Z [sonar] Tirion fixing 1 SonarQube finding in source/split.ts
+2026-12-21T18:08:14Z [inspector] source/split.ts: SonarQube fix passed
+2026-12-21T18:08:14Z [nightclerk] committed the SonarQube fix for source/split.ts (f00ccdf); it goes out with the next push
+2026-12-21T18:08:15Z [sonar] pushed batch 40 (7 files, f00ccdf) to night-shift; SonarQube will analyze it
+2026-12-21T18:09:16Z [sonar] source/cond.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/converge.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/juxt.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/maxBy.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/minBy.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/partition.ts is clean now
+2026-12-21T18:09:16Z [sonar] source/split.ts is clean now
+2026-12-21T18:09:16Z [sonar] batch 40 analyzed: 0 clean, 7 fixed
+2026-12-21T18:09:18Z [sonar] merged batches 37–40 (24 files) into master at f00ccdf: SonarQube passed them
+2026-12-21T18:09:18Z [sonar] pull request #5 is merged with all of it; the next push opens a new one
+2026-12-21T18:09:19Z [sonar] settled: merged batches 37–40 (24 files) into master
+2026-12-21T18:09:19Z [lamplighter] recalled 2 lessons for source/symmetricDifferenceWith.js
+2026-12-21T18:09:19Z [lamplighter] lighting source/symmetricDifferenceWith.js (attempt 1)
+2026-12-21T18:09:35Z [lamplighter] source/symmetricDifferenceWith.js: done
+2026-12-21T18:09:36Z [inspector] source/symmetricDifferenceWith.js: passed
+2026-12-21T18:09:36Z [saboteur] attacking source/symmetricDifferenceWith.ts
+2026-12-21T18:10:01Z [saboteur] source/symmetricDifferenceWith.ts survived 200 random inputs
+2026-12-21T18:10:01Z [nightclerk] lit source/symmetricDifferenceWith.js -> source/symmetricDifferenceWith.ts (086210c, 42s)
+2026-12-21T18:10:01Z [crew] file 299/369 · 299 lit · 0 held
+2026-12-21T18:10:16Z [lamplighter] lighting source/test.js (attempt 1)
+2026-12-21T18:10:34Z [lamplighter] source/test.js: done
+2026-12-21T18:10:36Z [inspector] source/test.js: passed
+2026-12-21T18:10:36Z [saboteur] attacking source/test.ts
+2026-12-21T18:10:55Z [saboteur] source/test.ts survived 200 random inputs
+2026-12-21T18:10:55Z [nightclerk] lit source/test.js -> source/test.ts (5ed61e7, 39s)
+2026-12-21T18:10:56Z [crew] file 300/369 · 300 lit · 0 held
+2026-12-21T18:11:11Z [lamplighter] lighting source/toLower.js (attempt 1)
+2026-12-21T18:11:35Z [lamplighter] source/toLower.js: done
+2026-12-21T18:11:36Z [inspector] source/toLower.js: passed
+2026-12-21T18:11:36Z [saboteur] attacking source/toLower.ts
+2026-12-21T18:11:50Z [saboteur] source/toLower.ts survived 200 random inputs
+2026-12-21T18:11:50Z [nightclerk] lit source/toLower.js -> source/toLower.ts (0ecdd69, 39s)
+2026-12-21T18:11:50Z [crew] file 301/369 · 301 lit · 0 held
+2026-12-21T18:12:05Z [lamplighter] lighting source/toUpper.js (attempt 1)
+2026-12-21T18:12:15Z [lamplighter] source/toUpper.js: done
+2026-12-21T18:12:17Z [inspector] source/toUpper.js: passed
+2026-12-21T18:12:17Z [saboteur] attacking source/toUpper.ts
+2026-12-21T18:12:30Z [saboteur] source/toUpper.ts survived 200 random inputs
+2026-12-21T18:12:31Z [nightclerk] lit source/toUpper.js -> source/toUpper.ts (775dc30, 26s)
+2026-12-21T18:12:31Z [crew] file 302/369 · 302 lit · 0 held
+2026-12-21T18:12:46Z [lamplighter] recalled 2 lessons for source/transduce.js
+2026-12-21T18:12:46Z [lamplighter] lighting source/transduce.js (attempt 1)
+2026-12-21T18:13:10Z [lamplighter] source/transduce.js: done
+2026-12-21T18:13:12Z [inspector] source/transduce.js: passed
+2026-12-21T18:13:12Z [saboteur] attacking source/transduce.ts
+2026-12-21T18:13:36Z [saboteur] source/transduce.ts survived 200 random inputs
+2026-12-21T18:13:36Z [nightclerk] lit source/transduce.js -> source/transduce.ts (8f2dde9, 51s)
+2026-12-21T18:13:36Z [crew] file 303/369 · 303 lit · 0 held
+2026-12-21T18:13:51Z [lamplighter] lighting source/transpose.js (attempt 1)
+2026-12-21T18:14:04Z [lamplighter] source/transpose.js: done
+2026-12-21T18:14:06Z [inspector] source/transpose.js: passed
+2026-12-21T18:14:06Z [saboteur] attacking source/transpose.ts
+2026-12-21T18:14:25Z [saboteur] source/transpose.ts survived 200 random inputs
+2026-12-21T18:14:25Z [nightclerk] lit source/transpose.js -> source/transpose.ts (c92f496, 34s)
+2026-12-21T18:14:26Z [crew] file 304/369 · 304 lit · 0 held
+2026-12-21T18:14:41Z [lamplighter] recalled 2 lessons for source/traverse.js
+2026-12-21T18:14:41Z [lamplighter] lighting source/traverse.js (attempt 1)
+2026-12-21T18:15:05Z [lamplighter] source/traverse.js: done
+2026-12-21T18:15:06Z [inspector] source/traverse.js: passed
+2026-12-21T18:15:06Z [saboteur] attacking source/traverse.ts
+2026-12-21T18:15:25Z [saboteur] source/traverse.ts survived 200 random inputs
+2026-12-21T18:15:25Z [nightclerk] lit source/traverse.js -> source/traverse.ts (a0b5d11, 44s)
+2026-12-21T18:15:25Z [crew] file 305/369 · 305 lit · 0 held
+2026-12-21T18:15:40Z [lamplighter] lighting source/trim.js (attempt 1)
+2026-12-21T18:15:51Z [lamplighter] source/trim.js: done
+2026-12-21T18:15:53Z [inspector] source/trim.js: passed
+2026-12-21T18:15:53Z [saboteur] attacking source/trim.ts
+2026-12-21T18:16:20Z [saboteur] source/trim.ts survived 200 random inputs
+2026-12-21T18:16:20Z [nightclerk] lit source/trim.js -> source/trim.ts (4c0cf6d, 40s)
+2026-12-21T18:16:20Z [crew] file 306/369 · 306 lit · 0 held
+2026-12-21T18:16:22Z [sonar] pushed batch 41 (8 files, 4c0cf6d) to night-shift; SonarQube will analyze it
+2026-12-21T18:16:25Z [sonar] opened pull request #6 from night-shift into master in ChiragPatankar/ramda; SonarQube analyzes it after every push
+2026-12-21T18:16:40Z [sonar] master waits: SonarQube has not analyzed batch 41 yet
+2026-12-21T18:16:40Z [lamplighter] recalled 2 lessons for source/tryCatch.js
+2026-12-21T18:16:40Z [lamplighter] lighting source/tryCatch.js (attempt 1)
+2026-12-21T18:17:03Z [lamplighter] source/tryCatch.js: done
+2026-12-21T18:17:05Z [inspector] source/tryCatch.js: passed
+2026-12-21T18:17:05Z [saboteur] attacking source/tryCatch.ts
+2026-12-21T18:17:21Z [saboteur] source/tryCatch.ts survived 200 random inputs
+2026-12-21T18:17:21Z [nightclerk] lit source/tryCatch.js -> source/tryCatch.ts (26582c9, 41s)
+2026-12-21T18:17:22Z [crew] file 307/369 · 307 lit · 0 held
+2026-12-21T18:17:37Z [sonar] quality gate on pull request #6: ERROR
+2026-12-21T18:17:38Z [sonar] batch 41 analyzed: 0 clean, 8 with 17 findings
+2026-12-21T18:17:38Z [sonar] master waits: source/symmetricDifferenceWith.ts has 1 SonarQube finding (fix queued)
+2026-12-21T18:17:38Z [sonar] Tirion fixing 1 SonarQube finding in source/symmetricDifferenceWith.ts
+2026-12-21T18:17:50Z [inspector] source/symmetricDifferenceWith.ts: SonarQube fix passed
+2026-12-21T18:17:50Z [nightclerk] committed the SonarQube fix for source/symmetricDifferenceWith.ts (66646bf); it goes out with the next push
+2026-12-21T18:17:50Z [sonar] Tirion fixing 1 SonarQube finding in source/test.ts
+2026-12-21T18:18:00Z [inspector] source/test.ts: SonarQube fix passed
+2026-12-21T18:18:00Z [nightclerk] committed the SonarQube fix for source/test.ts (9fd1b25); it goes out with the next push
+2026-12-21T18:18:00Z [sonar] Tirion fixing 1 SonarQube finding in source/toLower.ts
+2026-12-21T18:18:11Z [inspector] source/toLower.ts: SonarQube fix passed
+2026-12-21T18:18:11Z [nightclerk] committed the SonarQube fix for source/toLower.ts (2d4d72b); it goes out with the next push
+2026-12-21T18:18:11Z [sonar] Tirion fixing 1 SonarQube finding in source/toUpper.ts
+2026-12-21T18:18:22Z [inspector] source/toUpper.ts: SonarQube fix passed
+2026-12-21T18:18:22Z [nightclerk] committed the SonarQube fix for source/toUpper.ts (0fd3deb); it goes out with the next push
+2026-12-21T18:18:22Z [sonar] Tirion fixing 1 SonarQube finding in source/transduce.ts
+2026-12-21T18:18:33Z [inspector] source/transduce.ts: SonarQube fix passed
+2026-12-21T18:18:33Z [nightclerk] committed the SonarQube fix for source/transduce.ts (122a405); it goes out with the next push
+2026-12-21T18:18:33Z [sonar] Tirion fixing 1 SonarQube finding in source/transpose.ts
+2026-12-21T18:18:46Z [inspector] source/transpose.ts: SonarQube fix passed
+2026-12-21T18:18:46Z [nightclerk] committed the SonarQube fix for source/transpose.ts (6a53811); it goes out with the next push
+2026-12-21T18:18:46Z [sonar] Tirion fixing 1 SonarQube finding in source/traverse.ts
+2026-12-21T18:18:58Z [inspector] source/traverse.ts: SonarQube fix passed
+2026-12-21T18:18:58Z [nightclerk] committed the SonarQube fix for source/traverse.ts (063c8d4); it goes out with the next push
+2026-12-21T18:18:58Z [sonar] Tirion fixing 10 SonarQube findings in source/trim.ts
+2026-12-21T18:19:19Z [inspector] source/trim.ts: SonarQube fix passed
+2026-12-21T18:19:19Z [nightclerk] committed the SonarQube fix for source/trim.ts (bfc33c7); it goes out with the next push
+2026-12-21T18:19:19Z [sonar] master waits: source/symmetricDifferenceWith.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T18:19:19Z [lamplighter] recalled 1 lesson for source/type.js
+2026-12-21T18:19:19Z [lamplighter] lighting source/type.js (attempt 1)
+2026-12-21T18:19:30Z [lamplighter] source/type.js: done
+2026-12-21T18:19:32Z [inspector] source/type.js: passed
+2026-12-21T18:19:32Z [saboteur] attacking source/type.ts
+2026-12-21T18:19:54Z [saboteur] source/type.ts survived 200 random inputs
+2026-12-21T18:19:54Z [nightclerk] lit source/type.js -> source/type.ts (f1b344c, 34s)
+2026-12-21T18:19:54Z [crew] file 308/369 · 308 lit · 0 held
+2026-12-21T18:20:09Z [lamplighter] recalled 2 lessons for source/internal/_clone.js
+2026-12-21T18:20:09Z [lamplighter] lighting source/internal/_clone.js (attempt 1)
+2026-12-21T18:20:34Z [lamplighter] source/internal/_clone.js: done
+2026-12-21T18:20:36Z [inspector] source/internal/_clone.js: passed
+2026-12-21T18:20:36Z [saboteur] attacking source/internal/_clone.ts
+2026-12-21T18:20:59Z [saboteur] source/internal/_clone.ts survived 200 random inputs
+2026-12-21T18:20:59Z [nightclerk] lit source/internal/_clone.js -> source/internal/_clone.ts (a70820a, 50s)
+2026-12-21T18:20:59Z [crew] file 309/369 · 309 lit · 0 held
+2026-12-21T18:21:14Z [lamplighter] recalled 2 lessons for source/clone.js
+2026-12-21T18:21:14Z [lamplighter] lighting source/clone.js (attempt 1)
+2026-12-21T18:21:29Z [lamplighter] source/clone.js: done
+2026-12-21T18:21:30Z [inspector] source/clone.js: passed
+2026-12-21T18:21:31Z [saboteur] attacking source/clone.ts
+2026-12-21T18:21:56Z [saboteur] source/clone.ts survived 200 random inputs
+2026-12-21T18:21:56Z [nightclerk] lit source/clone.js -> source/clone.ts (702d5e6, 42s)
+2026-12-21T18:21:56Z [crew] file 310/369 · 310 lit · 0 held
+2026-12-21T18:22:11Z [lamplighter] recalled 1 lesson for source/internal/_equals.js
+2026-12-21T18:22:11Z [lamplighter] lighting source/internal/_equals.js (attempt 1)
+2026-12-21T18:22:49Z [lamplighter] source/internal/_equals.js: done
+2026-12-21T18:22:51Z [inspector] source/internal/_equals.js: passed
+2026-12-21T18:22:51Z [saboteur] attacking source/internal/_equals.ts
+2026-12-21T18:23:14Z [saboteur] source/internal/_equals.ts survived 200 random inputs
+2026-12-21T18:23:14Z [nightclerk] lit source/internal/_equals.js -> source/internal/_equals.ts (8a5d087, 64s)
+2026-12-21T18:23:14Z [crew] file 311/369 · 311 lit · 0 held
+2026-12-21T18:23:29Z [lamplighter] lighting source/equals.js (attempt 1)
+2026-12-21T18:23:44Z [lamplighter] source/equals.js: done
+2026-12-21T18:23:45Z [inspector] source/equals.js: passed
+2026-12-21T18:23:46Z [saboteur] attacking source/equals.ts
+2026-12-21T18:24:04Z [saboteur] source/equals.ts survived 200 random inputs
+2026-12-21T18:24:04Z [nightclerk] lit source/equals.js -> source/equals.ts (895ff06, 34s)
+2026-12-21T18:24:04Z [crew] file 312/369 · 312 lit · 0 held
+2026-12-21T18:24:19Z [lamplighter] lighting source/dropRepeats.js (attempt 1)
+2026-12-21T18:24:40Z [lamplighter] source/dropRepeats.js: done
+2026-12-21T18:24:42Z [inspector] source/dropRepeats.js: passed
+2026-12-21T18:24:42Z [saboteur] attacking source/dropRepeats.ts
+2026-12-21T18:24:57Z [saboteur] source/dropRepeats.ts survived 200 random inputs
+2026-12-21T18:24:57Z [nightclerk] lit source/dropRepeats.js -> source/dropRepeats.ts (5dce691, 38s)
+2026-12-21T18:24:57Z [crew] file 313/369 · 313 lit · 0 held
+2026-12-21T18:25:12Z [lamplighter] lighting source/endsWith.js (attempt 1)
+2026-12-21T18:25:25Z [lamplighter] source/endsWith.js: done
+2026-12-21T18:25:27Z [inspector] source/endsWith.js: passed
+2026-12-21T18:25:27Z [saboteur] attacking source/endsWith.ts
+2026-12-21T18:25:49Z [saboteur] source/endsWith.ts survived 200 random inputs
+2026-12-21T18:25:49Z [nightclerk] lit source/endsWith.js -> source/endsWith.ts (507b7ea, 36s)
+2026-12-21T18:25:49Z [crew] file 314/369 · 314 lit · 0 held
+2026-12-21T18:25:51Z [sonar] pushed batch 42 (16 files, 507b7ea) to night-shift; SonarQube will analyze it
+2026-12-21T18:26:06Z [lamplighter] lighting source/eqBy.js (attempt 1)
+2026-12-21T18:26:29Z [lamplighter] source/eqBy.js: done
+2026-12-21T18:26:31Z [inspector] source/eqBy.js: passed
+2026-12-21T18:26:31Z [saboteur] attacking source/eqBy.ts
+2026-12-21T18:26:46Z [saboteur] source/eqBy.ts survived 200 random inputs
+2026-12-21T18:26:46Z [nightclerk] lit source/eqBy.js -> source/eqBy.ts (879bdc1, 40s)
+2026-12-21T18:26:46Z [crew] file 315/369 · 315 lit · 0 held
+2026-12-21T18:27:02Z [sonar] quality gate on pull request #6: OK
+2026-12-21T18:27:02Z [sonar] source/symmetricDifferenceWith.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/test.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/toLower.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/toUpper.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/transduce.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/transpose.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/traverse.ts is clean now
+2026-12-21T18:27:02Z [sonar] source/trim.ts is clean now
+2026-12-21T18:27:02Z [sonar] batch 42 analyzed: 2 clean, 8 fixed, 6 with 6 findings
+2026-12-21T18:27:02Z [sonar] master waits: source/tryCatch.ts has 1 SonarQube finding (fix queued)
+2026-12-21T18:27:02Z [sonar] Tirion fixing 1 SonarQube finding in source/tryCatch.ts
+2026-12-21T18:27:14Z [inspector] source/tryCatch.ts: SonarQube fix passed
+2026-12-21T18:27:14Z [nightclerk] committed the SonarQube fix for source/tryCatch.ts (6cd25b8); it goes out with the next push
+2026-12-21T18:27:14Z [sonar] Tirion fixing 1 SonarQube finding in source/type.ts
+2026-12-21T18:27:26Z [inspector] source/type.ts: SonarQube fix passed
+2026-12-21T18:27:26Z [nightclerk] committed the SonarQube fix for source/type.ts (f7a013d); it goes out with the next push
+2026-12-21T18:27:26Z [sonar] Tirion fixing 1 SonarQube finding in source/clone.ts
+2026-12-21T18:27:37Z [inspector] source/clone.ts: SonarQube fix passed
+2026-12-21T18:27:37Z [nightclerk] committed the SonarQube fix for source/clone.ts (585817e); it goes out with the next push
+2026-12-21T18:27:37Z [sonar] Tirion fixing 1 SonarQube finding in source/equals.ts
+2026-12-21T18:27:47Z [inspector] source/equals.ts: SonarQube fix passed
+2026-12-21T18:27:47Z [nightclerk] committed the SonarQube fix for source/equals.ts (034d81e); it goes out with the next push
+2026-12-21T18:27:47Z [sonar] Tirion fixing 1 SonarQube finding in source/dropRepeats.ts
+2026-12-21T18:27:58Z [inspector] source/dropRepeats.ts: SonarQube fix passed
+2026-12-21T18:27:58Z [nightclerk] committed the SonarQube fix for source/dropRepeats.ts (1779762); it goes out with the next push
+2026-12-21T18:27:58Z [sonar] Tirion fixing 1 SonarQube finding in source/endsWith.ts
+2026-12-21T18:28:11Z [inspector] source/endsWith.ts: SonarQube fix passed
+2026-12-21T18:28:11Z [nightclerk] committed the SonarQube fix for source/endsWith.ts (628a071); it goes out with the next push
+2026-12-21T18:28:11Z [sonar] master waits: source/tryCatch.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T18:28:11Z [lamplighter] lighting source/dropRepeatsBy.js (attempt 1)
+2026-12-21T18:28:38Z [lamplighter] source/dropRepeatsBy.js: done
+2026-12-21T18:28:40Z [inspector] source/dropRepeatsBy.js: passed
+2026-12-21T18:28:40Z [saboteur] attacking source/dropRepeatsBy.ts
+2026-12-21T18:28:58Z [saboteur] source/dropRepeatsBy.ts survived 200 random inputs
+2026-12-21T18:28:59Z [nightclerk] lit source/dropRepeatsBy.js -> source/dropRepeatsBy.ts (9da0d91, 48s)
+2026-12-21T18:28:59Z [crew] file 316/369 · 316 lit · 0 held
+2026-12-21T18:29:14Z [lamplighter] recalled 2 lessons for source/eqProps.js
+2026-12-21T18:29:14Z [lamplighter] lighting source/eqProps.js (attempt 1)
+2026-12-21T18:29:32Z [lamplighter] source/eqProps.js: done
+2026-12-21T18:29:34Z [inspector] source/eqProps.js: passed
+2026-12-21T18:29:34Z [saboteur] attacking source/eqProps.ts
+2026-12-21T18:29:49Z [saboteur] source/eqProps.ts survived 200 random inputs
+2026-12-21T18:29:49Z [nightclerk] lit source/eqProps.js -> source/eqProps.ts (b7c3be8, 36s)
+2026-12-21T18:29:50Z [crew] file 317/369 · 317 lit · 0 held
+2026-12-21T18:30:05Z [lamplighter] recalled 2 lessons for source/internal/_indexOf.js
+2026-12-21T18:30:05Z [lamplighter] lighting source/internal/_indexOf.js (attempt 1)
+2026-12-21T18:30:19Z [lamplighter] source/internal/_indexOf.js: done
+2026-12-21T18:30:21Z [inspector] source/internal/_indexOf.js: passed
+2026-12-21T18:30:21Z [saboteur] attacking source/internal/_indexOf.ts
+2026-12-21T18:33:48Z [saboteur] source/internal/_indexOf.ts unchallenged: Tirion ended with failed (exit 1): tirion: session sess_b547ebfdf04cbed4
+2026-12-21T18:33:48Z [nightclerk] lit source/internal/_indexOf.js -> source/internal/_indexOf.ts (4a5485c, 223s)
+2026-12-21T18:33:48Z [crew] file 318/369 · 318 lit · 0 held
+2026-12-21T18:34:03Z [lamplighter] lighting source/indexOf.js (attempt 1)
+2026-12-21T18:34:18Z [lamplighter] source/indexOf.js: done
+2026-12-21T18:34:20Z [inspector] source/indexOf.js: passed
+2026-12-21T18:34:20Z [saboteur] attacking source/indexOf.ts
+2026-12-21T18:34:34Z [saboteur] source/indexOf.ts survived 200 random inputs
+2026-12-21T18:34:34Z [nightclerk] lit source/indexOf.js -> source/indexOf.ts (d04ce80, 31s)
+2026-12-21T18:34:34Z [crew] file 319/369 · 319 lit · 0 held
+2026-12-21T18:34:49Z [lamplighter] lighting source/internal/_includes.js (attempt 1)
+2026-12-21T18:35:03Z [lamplighter] source/internal/_includes.js: done
+2026-12-21T18:35:05Z [inspector] source/internal/_includes.js: passed
+2026-12-21T18:35:05Z [saboteur] attacking source/internal/_includes.ts
+2026-12-21T18:35:20Z [saboteur] source/internal/_includes.ts survived 200 random inputs
+2026-12-21T18:35:20Z [nightclerk] lit source/internal/_includes.js -> source/internal/_includes.ts (95ef096, 31s)
+2026-12-21T18:35:20Z [crew] file 320/369 · 320 lit · 0 held
+2026-12-21T18:35:35Z [lamplighter] lighting source/includes.js (attempt 1)
+2026-12-21T18:35:51Z [lamplighter] source/includes.js: done
+2026-12-21T18:35:53Z [inspector] source/includes.js: passed
+2026-12-21T18:35:53Z [saboteur] attacking source/includes.ts
+2026-12-21T18:36:13Z [saboteur] source/includes.ts survived 200 random inputs
+2026-12-21T18:36:13Z [nightclerk] lit source/includes.js -> source/includes.ts (d8eb844, 38s)
+2026-12-21T18:36:13Z [crew] file 321/369 · 321 lit · 0 held
+2026-12-21T18:36:28Z [lamplighter] recalled 2 lessons for source/internal/_Set.js
+2026-12-21T18:36:28Z [lamplighter] lighting source/internal/_Set.js (attempt 1)
+2026-12-21T18:36:57Z [lamplighter] source/internal/_Set.js: done
+2026-12-21T18:36:59Z [inspector] source/internal/_Set.js: passed
+2026-12-21T18:36:59Z [saboteur] attacking source/internal/_Set.ts
+2026-12-21T18:37:12Z [saboteur] source/internal/_Set.ts survived 200 random inputs
+2026-12-21T18:37:12Z [nightclerk] lit source/internal/_Set.js -> source/internal/_Set.ts (bb1cffe, 44s)
+2026-12-21T18:37:12Z [crew] file 322/369 · 322 lit · 0 held
+2026-12-21T18:37:14Z [sonar] pushed batch 43 (14 files, bb1cffe) to night-shift; SonarQube will analyze it
+2026-12-21T18:37:29Z [sonar] settling: master is 3 batches behind, pausing new files until SonarQube passes the fixes
+2026-12-21T18:38:15Z [sonar] source/tryCatch.ts is clean now
+2026-12-21T18:38:15Z [sonar] source/type.ts is clean now
+2026-12-21T18:38:15Z [sonar] source/clone.ts is clean now
+2026-12-21T18:38:15Z [sonar] source/equals.ts is clean now
+2026-12-21T18:38:15Z [sonar] source/dropRepeats.ts is clean now
+2026-12-21T18:38:15Z [sonar] source/endsWith.ts is clean now
+2026-12-21T18:38:15Z [sonar] batch 43 analyzed: 2 clean, 6 fixed, 6 with 7 findings
+2026-12-21T18:38:15Z [sonar] master waits: source/eqBy.ts has 1 SonarQube finding (fix queued)
+2026-12-21T18:38:15Z [sonar] Tirion fixing 1 SonarQube finding in source/eqBy.ts
+2026-12-21T18:38:26Z [inspector] source/eqBy.ts: SonarQube fix passed
+2026-12-21T18:38:26Z [nightclerk] committed the SonarQube fix for source/eqBy.ts (aed0876); it goes out with the next push
+2026-12-21T18:38:26Z [sonar] Tirion fixing 1 SonarQube finding in source/dropRepeatsBy.ts
+2026-12-21T18:38:40Z [inspector] source/dropRepeatsBy.ts: SonarQube fix passed
+2026-12-21T18:38:40Z [nightclerk] committed the SonarQube fix for source/dropRepeatsBy.ts (f211297); it goes out with the next push
+2026-12-21T18:38:40Z [sonar] Tirion fixing 1 SonarQube finding in source/eqProps.ts
+2026-12-21T18:38:50Z [inspector] source/eqProps.ts: SonarQube fix passed
+2026-12-21T18:38:50Z [nightclerk] committed the SonarQube fix for source/eqProps.ts (fc7e8ec); it goes out with the next push
+2026-12-21T18:38:50Z [sonar] Tirion fixing 2 SonarQube findings in source/internal/_indexOf.ts
+2026-12-21T18:39:04Z [inspector] source/internal/_indexOf.ts: SonarQube fix passed
+2026-12-21T18:39:04Z [nightclerk] committed the SonarQube fix for source/internal/_indexOf.ts (43c4a59); it goes out with the next push
+2026-12-21T18:39:04Z [sonar] Tirion fixing 1 SonarQube finding in source/indexOf.ts
+2026-12-21T18:39:16Z [inspector] source/indexOf.ts: SonarQube fix passed
+2026-12-21T18:39:16Z [nightclerk] committed the SonarQube fix for source/indexOf.ts (23cb5d5); it goes out with the next push
+2026-12-21T18:39:16Z [sonar] Tirion fixing 1 SonarQube finding in source/includes.ts
+2026-12-21T18:39:27Z [inspector] source/includes.ts: SonarQube fix passed
+2026-12-21T18:39:27Z [nightclerk] committed the SonarQube fix for source/includes.ts (3e4e6cd); it goes out with the next push
+2026-12-21T18:39:28Z [sonar] pushed batch 44 (6 files, 3e4e6cd) to night-shift; SonarQube will analyze it
+2026-12-21T18:40:29Z [sonar] source/eqBy.ts is clean now
+2026-12-21T18:40:29Z [sonar] source/dropRepeatsBy.ts is clean now
+2026-12-21T18:40:29Z [sonar] source/eqProps.ts is clean now
+2026-12-21T18:40:29Z [sonar] source/internal/_indexOf.ts is clean now
+2026-12-21T18:40:29Z [sonar] source/indexOf.ts is clean now
+2026-12-21T18:40:29Z [sonar] source/includes.ts is clean now
+2026-12-21T18:40:29Z [sonar] batch 44 analyzed: 0 clean, 6 fixed
+2026-12-21T18:40:31Z [sonar] merged batches 41–44 (24 files) into master at 3e4e6cd: SonarQube passed them
+2026-12-21T18:40:31Z [sonar] pull request #6 is merged with all of it; the next push opens a new one
+2026-12-21T18:40:32Z [sonar] settled: merged batches 41–44 (24 files) into master
+2026-12-21T18:40:32Z [lamplighter] recalled 2 lessons for source/difference.js
+2026-12-21T18:40:32Z [lamplighter] lighting source/difference.js (attempt 1)
+2026-12-21T18:40:59Z [lamplighter] source/difference.js: done
+2026-12-21T18:41:00Z [inspector] source/difference.js: passed
+2026-12-21T18:41:00Z [saboteur] attacking source/difference.ts
+2026-12-21T18:41:18Z [saboteur] source/difference.ts survived 200 random inputs
+2026-12-21T18:41:18Z [nightclerk] lit source/difference.js -> source/difference.ts (815cc9c, 46s)
+2026-12-21T18:41:18Z [crew] file 323/369 · 323 lit · 0 held
+2026-12-21T18:41:33Z [lamplighter] lighting source/internal/_xreduceBy.js (attempt 1)
+2026-12-21T18:41:53Z [lamplighter] source/internal/_xreduceBy.js: done
+2026-12-21T18:41:55Z [inspector] source/internal/_xreduceBy.js: passed
+2026-12-21T18:41:55Z [saboteur] attacking source/internal/_xreduceBy.ts
+2026-12-21T18:42:12Z [saboteur] source/internal/_xreduceBy.ts survived 200 random inputs
+2026-12-21T18:42:12Z [nightclerk] lit source/internal/_xreduceBy.js -> source/internal/_xreduceBy.ts (2177011, 39s)
+2026-12-21T18:42:12Z [crew] file 324/369 · 324 lit · 0 held
+2026-12-21T18:42:27Z [lamplighter] lighting source/internal/_xuniqBy.js (attempt 1)
+2026-12-21T18:42:45Z [lamplighter] source/internal/_xuniqBy.js: done
+2026-12-21T18:42:47Z [inspector] source/internal/_xuniqBy.js: passed
+2026-12-21T18:42:47Z [saboteur] attacking source/internal/_xuniqBy.ts
+2026-12-21T18:43:01Z [saboteur] source/internal/_xuniqBy.ts survived 200 random inputs
+2026-12-21T18:43:01Z [nightclerk] lit source/internal/_xuniqBy.js -> source/internal/_xuniqBy.ts (651bad3, 34s)
+2026-12-21T18:43:01Z [crew] file 325/369 · 325 lit · 0 held
+2026-12-21T18:43:16Z [lamplighter] lighting source/isEmpty.js (attempt 1)
+2026-12-21T18:43:36Z [lamplighter] source/isEmpty.js: done
+2026-12-21T18:43:37Z [inspector] source/isEmpty.js: passed
+2026-12-21T18:43:38Z [saboteur] attacking source/isEmpty.ts
+2026-12-21T18:43:58Z [saboteur] source/isEmpty.ts survived 200 random inputs
+2026-12-21T18:43:58Z [nightclerk] lit source/isEmpty.js -> source/isEmpty.ts (b7ef214, 41s)
+2026-12-21T18:43:58Z [crew] file 326/369 · 326 lit · 0 held
+2026-12-21T18:44:13Z [lamplighter] lighting source/isNotEmpty.js (attempt 1)
+2026-12-21T18:44:25Z [lamplighter] source/isNotEmpty.js: done
+2026-12-21T18:44:27Z [inspector] source/isNotEmpty.js: passed
+2026-12-21T18:44:27Z [saboteur] attacking source/isNotEmpty.ts
+2026-12-21T18:44:49Z [saboteur] source/isNotEmpty.ts survived 200 random inputs
+2026-12-21T18:44:49Z [nightclerk] lit source/isNotEmpty.js -> source/isNotEmpty.ts (3facb12, 37s)
+2026-12-21T18:44:50Z [crew] file 327/369 · 327 lit · 0 held
+2026-12-21T18:45:05Z [lamplighter] lighting source/lastIndexOf.js (attempt 1)
+2026-12-21T18:45:23Z [lamplighter] source/lastIndexOf.js: done
+2026-12-21T18:45:25Z [inspector] source/lastIndexOf.js: passed
+2026-12-21T18:45:25Z [saboteur] attacking source/lastIndexOf.ts
+2026-12-21T18:45:49Z [saboteur] source/lastIndexOf.ts survived 200 random inputs
+2026-12-21T18:45:49Z [nightclerk] lit source/lastIndexOf.js -> source/lastIndexOf.ts (eecb3df, 45s)
+2026-12-21T18:45:49Z [crew] file 328/369 · 328 lit · 0 held
+2026-12-21T18:46:04Z [lamplighter] recalled 2 lessons for source/pathEq.js
+2026-12-21T18:46:04Z [lamplighter] lighting source/pathEq.js (attempt 1)
+2026-12-21T18:46:22Z [lamplighter] source/pathEq.js: done
+2026-12-21T18:46:23Z [inspector] source/pathEq.js: passed
+2026-12-21T18:46:23Z [saboteur] attacking source/pathEq.ts
+2026-12-21T18:46:41Z [saboteur] source/pathEq.ts survived 200 random inputs
+2026-12-21T18:46:41Z [nightclerk] lit source/pathEq.js -> source/pathEq.ts (46bcd03, 37s)
+2026-12-21T18:46:41Z [crew] file 329/369 · 329 lit · 0 held
+2026-12-21T18:46:56Z [lamplighter] recalled 1 lesson for source/propEq.js
+2026-12-21T18:46:56Z [lamplighter] lighting source/propEq.js (attempt 1)
+2026-12-21T18:47:11Z [lamplighter] source/propEq.js: done
+2026-12-21T18:47:13Z [inspector] source/propEq.js: passed
+2026-12-21T18:47:13Z [saboteur] attacking source/propEq.ts
+2026-12-21T18:47:32Z [saboteur] source/propEq.ts survived 200 random inputs
+2026-12-21T18:47:32Z [nightclerk] lit source/propEq.js -> source/propEq.ts (62d2cc8, 35s)
+2026-12-21T18:47:32Z [crew] file 330/369 · 330 lit · 0 held
+2026-12-21T18:47:34Z [sonar] pushed batch 45 (8 files, 62d2cc8) to night-shift; SonarQube will analyze it
+2026-12-21T18:47:37Z [sonar] opened pull request #7 from night-shift into master in ChiragPatankar/ramda; SonarQube analyzes it after every push
+2026-12-21T18:47:52Z [sonar] master waits: SonarQube has not analyzed batch 45 yet
+2026-12-21T18:47:52Z [lamplighter] recalled 2 lessons for source/reduceBy.js
+2026-12-21T18:47:52Z [lamplighter] lighting source/reduceBy.js (attempt 1)
+2026-12-21T18:48:14Z [lamplighter] source/reduceBy.js: done
+2026-12-21T18:48:16Z [inspector] source/reduceBy.js: passed
+2026-12-21T18:48:16Z [saboteur] attacking source/reduceBy.ts
+2026-12-21T18:48:42Z [saboteur] source/reduceBy.ts survived 200 random inputs
+2026-12-21T18:48:42Z [nightclerk] lit source/reduceBy.js -> source/reduceBy.ts (6df4332, 50s)
+2026-12-21T18:48:42Z [crew] file 331/369 · 331 lit · 0 held
+2026-12-21T18:48:58Z [sonar] quality gate on pull request #7: OK
+2026-12-21T18:48:59Z [sonar] batch 45 analyzed: 3 clean, 5 with 5 findings
+2026-12-21T18:48:59Z [sonar] master waits: source/difference.ts has 1 SonarQube finding (fix queued)
+2026-12-21T18:48:59Z [sonar] Tirion fixing 1 SonarQube finding in source/difference.ts
+2026-12-21T18:49:11Z [inspector] source/difference.ts: SonarQube fix passed
+2026-12-21T18:49:11Z [nightclerk] committed the SonarQube fix for source/difference.ts (ac56c5b); it goes out with the next push
+2026-12-21T18:49:11Z [sonar] Tirion fixing 1 SonarQube finding in source/isEmpty.ts
+2026-12-21T18:49:23Z [inspector] source/isEmpty.ts: SonarQube fix passed
+2026-12-21T18:49:23Z [nightclerk] committed the SonarQube fix for source/isEmpty.ts (2dca6ca); it goes out with the next push
+2026-12-21T18:49:23Z [sonar] Tirion fixing 1 SonarQube finding in source/isNotEmpty.ts
+2026-12-21T18:49:36Z [inspector] source/isNotEmpty.ts: SonarQube fix passed
+2026-12-21T18:49:36Z [nightclerk] committed the SonarQube fix for source/isNotEmpty.ts (74ce659); it goes out with the next push
+2026-12-21T18:49:36Z [sonar] Tirion fixing 1 SonarQube finding in source/pathEq.ts
+2026-12-21T18:49:47Z [inspector] source/pathEq.ts: SonarQube fix passed
+2026-12-21T18:49:47Z [nightclerk] committed the SonarQube fix for source/pathEq.ts (ec3330a); it goes out with the next push
+2026-12-21T18:49:47Z [sonar] Tirion fixing 1 SonarQube finding in source/propEq.ts
+2026-12-21T18:49:58Z [inspector] source/propEq.ts: SonarQube fix passed
+2026-12-21T18:49:58Z [nightclerk] committed the SonarQube fix for source/propEq.ts (d5782d1); it goes out with the next push
+2026-12-21T18:49:58Z [sonar] master waits: source/difference.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T18:49:58Z [lamplighter] recalled 2 lessons for source/countBy.js
+2026-12-21T18:49:58Z [lamplighter] lighting source/countBy.js (attempt 1)
+2026-12-21T18:50:11Z [lamplighter] source/countBy.js: done
+2026-12-21T18:50:13Z [inspector] source/countBy.js: passed
+2026-12-21T18:50:13Z [saboteur] attacking source/countBy.ts
+2026-12-21T18:50:39Z [saboteur] source/countBy.ts: provider unavailable (provider trouble: 429)
+2026-12-21T18:50:39Z [nightclerk] deferred source/countBy.js: saboteur: provider unavailable: provider trouble: 429
+2026-12-21T18:50:39Z [crew] provider limit reached, taking a 10 minute break
+2026-12-21T19:00:39Z [lamplighter] recalled 2 lessons for source/countBy.js
+2026-12-21T19:00:39Z [lamplighter] lighting source/countBy.js (attempt 1)
+2026-12-21T19:00:54Z [lamplighter] source/countBy.js: done
+2026-12-21T19:00:56Z [inspector] source/countBy.js: passed
+2026-12-21T19:00:56Z [saboteur] attacking source/countBy.ts
+2026-12-21T19:01:17Z [saboteur] source/countBy.ts survived 200 random inputs
+2026-12-21T19:01:17Z [nightclerk] lit source/countBy.js -> source/countBy.ts (de95a85, 38s)
+2026-12-21T19:01:17Z [crew] file 332/369 · 332 lit · 0 held
+2026-12-21T19:01:32Z [lamplighter] recalled 2 lessons for source/groupBy.js
+2026-12-21T19:01:32Z [lamplighter] lighting source/groupBy.js (attempt 1)
+2026-12-21T19:01:52Z [lamplighter] source/groupBy.js: done
+2026-12-21T19:01:54Z [inspector] source/groupBy.js: passed
+2026-12-21T19:01:54Z [saboteur] attacking source/groupBy.ts
+2026-12-21T19:02:12Z [saboteur] source/groupBy.ts survived 200 random inputs
+2026-12-21T19:02:12Z [nightclerk] lit source/groupBy.js -> source/groupBy.ts (8e3b30a, 40s)
+2026-12-21T19:02:12Z [crew] file 333/369 · 333 lit · 0 held
+2026-12-21T19:02:27Z [lamplighter] recalled 1 lesson for source/indexBy.js
+2026-12-21T19:02:27Z [lamplighter] lighting source/indexBy.js (attempt 1)
+2026-12-21T19:02:40Z [lamplighter] source/indexBy.js: done
+2026-12-21T19:02:42Z [inspector] source/indexBy.js: passed
+2026-12-21T19:02:42Z [saboteur] attacking source/indexBy.ts
+2026-12-21T19:03:06Z [saboteur] source/indexBy.ts survived 200 random inputs
+2026-12-21T19:03:06Z [nightclerk] lit source/indexBy.js -> source/indexBy.ts (db139bc, 39s)
+2026-12-21T19:03:06Z [crew] file 334/369 · 334 lit · 0 held
+2026-12-21T19:03:21Z [lamplighter] lighting source/startsWith.js (attempt 1)
+2026-12-21T19:03:33Z [lamplighter] source/startsWith.js: done
+2026-12-21T19:03:35Z [inspector] source/startsWith.js: passed
+2026-12-21T19:03:35Z [saboteur] attacking source/startsWith.ts
+2026-12-21T19:03:55Z [saboteur] source/startsWith.ts survived 200 random inputs
+2026-12-21T19:03:55Z [nightclerk] lit source/startsWith.js -> source/startsWith.ts (ae0f033, 33s)
+2026-12-21T19:03:55Z [crew] file 335/369 · 335 lit · 0 held
+2026-12-21T19:04:10Z [lamplighter] lighting source/swap.js (attempt 1)
+2026-12-21T19:04:37Z [lamplighter] source/swap.js: done
+2026-12-21T19:04:38Z [inspector] source/swap.js: passed
+2026-12-21T19:04:38Z [saboteur] attacking source/swap.ts
+2026-12-21T19:04:54Z [saboteur] source/swap.ts survived 200 random inputs
+2026-12-21T19:04:54Z [nightclerk] lit source/swap.js -> source/swap.ts (b878588, 44s)
+2026-12-21T19:04:54Z [crew] file 336/369 · 336 lit · 0 held
+2026-12-21T19:05:09Z [lamplighter] lighting source/symmetricDifference.js (attempt 1)
+2026-12-21T19:05:26Z [lamplighter] source/symmetricDifference.js: done
+2026-12-21T19:05:27Z [inspector] source/symmetricDifference.js: passed
+2026-12-21T19:05:27Z [saboteur] attacking source/symmetricDifference.ts
+2026-12-21T19:05:49Z [saboteur] source/symmetricDifference.ts survived 200 random inputs
+2026-12-21T19:05:49Z [nightclerk] lit source/symmetricDifference.js -> source/symmetricDifference.ts (d74320b, 39s)
+2026-12-21T19:05:49Z [crew] file 337/369 · 337 lit · 0 held
+2026-12-21T19:06:04Z [lamplighter] lighting source/unapply.js (attempt 1)
+2026-12-21T19:06:17Z [lamplighter] source/unapply.js: done
+2026-12-21T19:06:19Z [inspector] source/unapply.js: passed
+2026-12-21T19:06:19Z [saboteur] attacking source/unapply.ts
+2026-12-21T19:06:35Z [saboteur] source/unapply.ts survived 200 random inputs
+2026-12-21T19:06:35Z [nightclerk] lit source/unapply.js -> source/unapply.ts (ad8347b, 31s)
+2026-12-21T19:06:35Z [crew] file 338/369 · 338 lit · 0 held
+2026-12-21T19:06:36Z [sonar] pushed batch 46 (13 files, ad8347b) to night-shift; SonarQube will analyze it
+2026-12-21T19:06:52Z [lamplighter] lighting source/unary.js (attempt 1)
+2026-12-21T19:07:05Z [lamplighter] source/unary.js: done
+2026-12-21T19:07:06Z [inspector] source/unary.js: passed
+2026-12-21T19:07:06Z [saboteur] attacking source/unary.ts
+2026-12-21T19:07:24Z [saboteur] source/unary.ts survived 200 random inputs
+2026-12-21T19:07:24Z [nightclerk] lit source/unary.js -> source/unary.ts (a45e638, 32s)
+2026-12-21T19:07:24Z [crew] file 339/369 · 339 lit · 0 held
+2026-12-21T19:07:41Z [sonar] source/difference.ts is clean now
+2026-12-21T19:07:41Z [sonar] source/isEmpty.ts is clean now
+2026-12-21T19:07:41Z [sonar] source/isNotEmpty.ts is clean now
+2026-12-21T19:07:41Z [sonar] source/pathEq.ts is clean now
+2026-12-21T19:07:41Z [sonar] source/propEq.ts is clean now
+2026-12-21T19:07:41Z [sonar] batch 46 analyzed: 0 clean, 5 fixed, 8 with 8 findings
+2026-12-21T19:07:41Z [sonar] master waits: source/reduceBy.ts has 1 SonarQube finding (fix queued)
+2026-12-21T19:07:41Z [sonar] Tirion fixing 1 SonarQube finding in source/reduceBy.ts
+2026-12-21T19:07:53Z [inspector] source/reduceBy.ts: SonarQube fix passed
+2026-12-21T19:07:53Z [nightclerk] committed the SonarQube fix for source/reduceBy.ts (541f7b5); it goes out with the next push
+2026-12-21T19:07:53Z [sonar] Tirion fixing 1 SonarQube finding in source/countBy.ts
+2026-12-21T19:08:03Z [inspector] source/countBy.ts: SonarQube fix passed
+2026-12-21T19:08:03Z [nightclerk] committed the SonarQube fix for source/countBy.ts (68f49ec); it goes out with the next push
+2026-12-21T19:08:03Z [sonar] Tirion fixing 1 SonarQube finding in source/groupBy.ts
+2026-12-21T19:08:15Z [inspector] source/groupBy.ts: SonarQube fix passed
+2026-12-21T19:08:15Z [nightclerk] committed the SonarQube fix for source/groupBy.ts (bd7b974); it goes out with the next push
+2026-12-21T19:08:15Z [sonar] Tirion fixing 1 SonarQube finding in source/indexBy.ts
+2026-12-21T19:08:27Z [inspector] source/indexBy.ts: SonarQube fix passed
+2026-12-21T19:08:27Z [nightclerk] committed the SonarQube fix for source/indexBy.ts (d1d68e2); it goes out with the next push
+2026-12-21T19:08:27Z [sonar] Tirion fixing 1 SonarQube finding in source/startsWith.ts
+2026-12-21T19:08:40Z [inspector] source/startsWith.ts: SonarQube fix passed
+2026-12-21T19:08:40Z [nightclerk] committed the SonarQube fix for source/startsWith.ts (edfe28a); it goes out with the next push
+2026-12-21T19:08:40Z [sonar] Tirion fixing 1 SonarQube finding in source/swap.ts
+2026-12-21T19:08:52Z [inspector] source/swap.ts: SonarQube fix passed
+2026-12-21T19:08:52Z [nightclerk] committed the SonarQube fix for source/swap.ts (bb8eaca); it goes out with the next push
+2026-12-21T19:08:52Z [sonar] Tirion fixing 1 SonarQube finding in source/symmetricDifference.ts
+2026-12-21T19:09:03Z [inspector] source/symmetricDifference.ts: SonarQube fix passed
+2026-12-21T19:09:03Z [nightclerk] committed the SonarQube fix for source/symmetricDifference.ts (93d41a1); it goes out with the next push
+2026-12-21T19:09:03Z [sonar] Tirion fixing 1 SonarQube finding in source/unapply.ts
+2026-12-21T19:09:15Z [inspector] source/unapply.ts: SonarQube fix passed
+2026-12-21T19:09:15Z [nightclerk] committed the SonarQube fix for source/unapply.ts (8fe408f); it goes out with the next push
+2026-12-21T19:09:15Z [sonar] master waits: source/reduceBy.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T19:09:15Z [lamplighter] recalled 1 lesson for source/uncurryN.js
+2026-12-21T19:09:15Z [lamplighter] lighting source/uncurryN.js (attempt 1)
+2026-12-21T19:09:30Z [lamplighter] source/uncurryN.js: done
+2026-12-21T19:09:31Z [inspector] source/uncurryN.js: passed
+2026-12-21T19:09:31Z [saboteur] attacking source/uncurryN.ts
+2026-12-21T19:09:55Z [saboteur] source/uncurryN.ts survived 200 random inputs
+2026-12-21T19:09:55Z [nightclerk] lit source/uncurryN.js -> source/uncurryN.ts (fc0f017, 40s)
+2026-12-21T19:09:55Z [crew] file 340/369 · 340 lit · 0 held
+2026-12-21T19:10:10Z [lamplighter] recalled 2 lessons for source/unfold.js
+2026-12-21T19:10:10Z [lamplighter] lighting source/unfold.js (attempt 1)
+2026-12-21T19:10:30Z [lamplighter] source/unfold.js: done
+2026-12-21T19:10:32Z [inspector] source/unfold.js: passed
+2026-12-21T19:10:32Z [saboteur] attacking source/unfold.ts
+2026-12-21T19:14:03Z [saboteur] source/unfold.ts unchallenged: Tirion ended with failed (exit 1): tirion: session sess_047cf1dabc254f9c
+2026-12-21T19:14:03Z [nightclerk] lit source/unfold.js -> source/unfold.ts (9543630, 233s)
+2026-12-21T19:14:03Z [crew] file 341/369 · 341 lit · 0 held
+2026-12-21T19:14:18Z [lamplighter] recalled 2 lessons for source/uniqBy.js
+2026-12-21T19:14:18Z [lamplighter] lighting source/uniqBy.js (attempt 1)
+2026-12-21T19:14:40Z [lamplighter] source/uniqBy.js: done
+2026-12-21T19:14:41Z [inspector] source/uniqBy.js: passed
+2026-12-21T19:14:41Z [saboteur] attacking source/uniqBy.ts
+2026-12-21T19:15:07Z [saboteur] source/uniqBy.ts survived 200 random inputs
+2026-12-21T19:15:07Z [nightclerk] lit source/uniqBy.js -> source/uniqBy.ts (07a643b, 49s)
+2026-12-21T19:15:07Z [crew] file 342/369 · 342 lit · 0 held
+2026-12-21T19:15:22Z [lamplighter] lighting source/uniq.js (attempt 1)
+2026-12-21T19:15:36Z [lamplighter] source/uniq.js: done
+2026-12-21T19:15:37Z [inspector] source/uniq.js: passed
+2026-12-21T19:15:37Z [saboteur] attacking source/uniq.ts
+2026-12-21T19:15:54Z [saboteur] source/uniq.ts survived 200 random inputs
+2026-12-21T19:15:54Z [nightclerk] lit source/uniq.js -> source/uniq.ts (3deca86, 32s)
+2026-12-21T19:15:54Z [crew] file 343/369 · 343 lit · 0 held
+2026-12-21T19:16:09Z [lamplighter] recalled 1 lesson for source/intersection.js
+2026-12-21T19:16:09Z [lamplighter] lighting source/intersection.js (attempt 1)
+2026-12-21T19:16:36Z [lamplighter] source/intersection.js: done
+2026-12-21T19:16:38Z [inspector] source/intersection.js: passed
+2026-12-21T19:16:38Z [saboteur] attacking source/intersection.ts
+2026-12-21T19:16:54Z [saboteur] source/intersection.ts survived 200 random inputs
+2026-12-21T19:16:55Z [nightclerk] lit source/intersection.js -> source/intersection.ts (6cd02b7, 45s)
+2026-12-21T19:16:55Z [crew] file 344/369 · 344 lit · 0 held
+2026-12-21T19:17:10Z [lamplighter] lighting source/union.js (attempt 1)
+2026-12-21T19:17:31Z [lamplighter] source/union.js: done
+2026-12-21T19:17:33Z [inspector] source/union.js: passed
+2026-12-21T19:17:33Z [saboteur] attacking source/union.ts
+2026-12-21T19:17:55Z [saboteur] source/union.ts survived 200 random inputs
+2026-12-21T19:17:55Z [nightclerk] lit source/union.js -> source/union.ts (bdad93e, 46s)
+2026-12-21T19:17:55Z [crew] file 345/369 · 345 lit · 0 held
+2026-12-21T19:18:10Z [lamplighter] lighting source/uniqWith.js (attempt 1)
+2026-12-21T19:18:23Z [lamplighter] source/uniqWith.js: done
+2026-12-21T19:18:24Z [inspector] source/uniqWith.js: passed
+2026-12-21T19:18:24Z [saboteur] attacking source/uniqWith.ts
+2026-12-21T19:18:42Z [saboteur] source/uniqWith.ts survived 200 random inputs
+2026-12-21T19:18:42Z [nightclerk] lit source/uniqWith.js -> source/uniqWith.ts (3d2622b, 32s)
+2026-12-21T19:18:42Z [crew] file 346/369 · 346 lit · 0 held
+2026-12-21T19:18:44Z [sonar] pushed batch 47 (16 files, 3d2622b) to night-shift; SonarQube will analyze it
+2026-12-21T19:18:59Z [sonar] settling: master is 3 batches behind, pausing new files until SonarQube passes the fixes
+2026-12-21T19:19:45Z [sonar] source/reduceBy.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/countBy.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/groupBy.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/indexBy.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/startsWith.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/swap.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/symmetricDifference.ts is clean now
+2026-12-21T19:19:45Z [sonar] source/unapply.ts is clean now
+2026-12-21T19:19:45Z [sonar] batch 47 analyzed: 0 clean, 8 fixed, 8 with 8 findings
+2026-12-21T19:19:45Z [sonar] master waits: source/unary.ts has 1 SonarQube finding (fix queued)
+2026-12-21T19:19:45Z [sonar] Tirion fixing 1 SonarQube finding in source/unary.ts
+2026-12-21T19:19:56Z [inspector] source/unary.ts: SonarQube fix passed
+2026-12-21T19:19:56Z [nightclerk] committed the SonarQube fix for source/unary.ts (5c79bd6); it goes out with the next push
+2026-12-21T19:19:56Z [sonar] Tirion fixing 1 SonarQube finding in source/uncurryN.ts
+2026-12-21T19:20:07Z [inspector] source/uncurryN.ts: SonarQube fix passed
+2026-12-21T19:20:07Z [nightclerk] committed the SonarQube fix for source/uncurryN.ts (f6c7f1d); it goes out with the next push
+2026-12-21T19:20:07Z [sonar] Tirion fixing 1 SonarQube finding in source/unfold.ts
+2026-12-21T19:20:19Z [inspector] source/unfold.ts: SonarQube fix passed
+2026-12-21T19:20:19Z [nightclerk] committed the SonarQube fix for source/unfold.ts (cacd503); it goes out with the next push
+2026-12-21T19:20:19Z [sonar] Tirion fixing 1 SonarQube finding in source/uniqBy.ts
+2026-12-21T19:20:30Z [inspector] source/uniqBy.ts: SonarQube fix passed
+2026-12-21T19:20:30Z [nightclerk] committed the SonarQube fix for source/uniqBy.ts (c642a08); it goes out with the next push
+2026-12-21T19:20:30Z [sonar] Tirion fixing 1 SonarQube finding in source/uniq.ts
+2026-12-21T19:20:42Z [inspector] source/uniq.ts: SonarQube fix passed
+2026-12-21T19:20:42Z [nightclerk] committed the SonarQube fix for source/uniq.ts (a5ea972); it goes out with the next push
+2026-12-21T19:20:42Z [sonar] Tirion fixing 1 SonarQube finding in source/intersection.ts
+2026-12-21T19:20:53Z [inspector] source/intersection.ts: SonarQube fix passed
+2026-12-21T19:20:53Z [nightclerk] committed the SonarQube fix for source/intersection.ts (cba8780); it goes out with the next push
+2026-12-21T19:20:53Z [sonar] Tirion fixing 1 SonarQube finding in source/union.ts
+2026-12-21T19:21:05Z [inspector] source/union.ts: SonarQube fix passed
+2026-12-21T19:21:05Z [nightclerk] committed the SonarQube fix for source/union.ts (b85c75e); it goes out with the next push
+2026-12-21T19:21:05Z [sonar] Tirion fixing 1 SonarQube finding in source/uniqWith.ts
+2026-12-21T19:21:16Z [inspector] source/uniqWith.ts: SonarQube fix passed
+2026-12-21T19:21:16Z [nightclerk] committed the SonarQube fix for source/uniqWith.ts (67023dd); it goes out with the next push
+2026-12-21T19:21:18Z [sonar] pushed batch 48 (8 files, 67023dd) to night-shift; SonarQube will analyze it
+2026-12-21T19:22:19Z [sonar] source/unary.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/uncurryN.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/unfold.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/uniqBy.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/uniq.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/intersection.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/union.ts is clean now
+2026-12-21T19:22:19Z [sonar] source/uniqWith.ts is clean now
+2026-12-21T19:22:19Z [sonar] batch 48 analyzed: 0 clean, 8 fixed
+2026-12-21T19:22:21Z [sonar] merged batches 45–48 (24 files) into master at 67023dd: SonarQube passed them
+2026-12-21T19:22:21Z [sonar] pull request #7 is merged with all of it; the next push opens a new one
+2026-12-21T19:22:21Z [sonar] settled: merged batches 45–48 (24 files) into master
+2026-12-21T19:22:21Z [lamplighter] recalled 2 lessons for source/unionWith.js
+2026-12-21T19:22:21Z [lamplighter] lighting source/unionWith.js (attempt 1)
+2026-12-21T19:22:46Z [lamplighter] source/unionWith.js: done
+2026-12-21T19:22:48Z [inspector] source/unionWith.js: passed
+2026-12-21T19:22:48Z [saboteur] attacking source/unionWith.ts
+2026-12-21T19:23:04Z [saboteur] source/unionWith.ts survived 200 random inputs
+2026-12-21T19:23:04Z [nightclerk] lit source/unionWith.js -> source/unionWith.ts (80514a4, 42s)
+2026-12-21T19:23:04Z [crew] file 347/369 · 347 lit · 0 held
+2026-12-21T19:23:19Z [lamplighter] recalled 1 lesson for source/unless.js
+2026-12-21T19:23:19Z [lamplighter] lighting source/unless.js (attempt 1)
+2026-12-21T19:23:36Z [lamplighter] source/unless.js: done
+2026-12-21T19:23:38Z [inspector] source/unless.js: passed
+2026-12-21T19:23:38Z [saboteur] attacking source/unless.ts
+2026-12-21T19:23:55Z [saboteur] source/unless.ts survived 200 random inputs
+2026-12-21T19:23:55Z [nightclerk] lit source/unless.js -> source/unless.ts (f833498, 36s)
+2026-12-21T19:23:55Z [crew] file 348/369 · 348 lit · 0 held
+2026-12-21T19:24:10Z [lamplighter] lighting source/unnest.js (attempt 1)
+2026-12-21T19:24:23Z [lamplighter] source/unnest.js: done
+2026-12-21T19:24:25Z [inspector] source/unnest.js: passed
+2026-12-21T19:24:25Z [saboteur] attacking source/unnest.ts
+2026-12-21T19:24:40Z [saboteur] source/unnest.ts survived 200 random inputs
+2026-12-21T19:24:40Z [nightclerk] lit source/unnest.js -> source/unnest.ts (a0144b0, 30s)
+2026-12-21T19:24:40Z [crew] file 349/369 · 349 lit · 0 held
+2026-12-21T19:24:55Z [lamplighter] lighting source/until.js (attempt 1)
+2026-12-21T19:25:12Z [lamplighter] source/until.js: done
+2026-12-21T19:25:13Z [inspector] source/until.js: passed
+2026-12-21T19:25:13Z [saboteur] attacking source/until.ts
+2026-12-21T19:25:33Z [saboteur] source/until.ts survived 200 random inputs
+2026-12-21T19:25:34Z [nightclerk] lit source/until.js -> source/until.ts (d0d9380, 39s)
+2026-12-21T19:25:34Z [crew] file 350/369 · 350 lit · 0 held
+2026-12-21T19:25:49Z [lamplighter] recalled 2 lessons for source/unwind.js
+2026-12-21T19:25:49Z [lamplighter] lighting source/unwind.js (attempt 1)
+2026-12-21T19:26:06Z [lamplighter] source/unwind.js: done
+2026-12-21T19:26:08Z [inspector] source/unwind.js: passed
+2026-12-21T19:26:08Z [saboteur] attacking source/unwind.ts
+2026-12-21T19:26:30Z [saboteur] source/unwind.ts survived 200 random inputs
+2026-12-21T19:26:30Z [nightclerk] lit source/unwind.js -> source/unwind.ts (3fce910, 41s)
+2026-12-21T19:26:30Z [crew] file 351/369 · 351 lit · 0 held
+2026-12-21T19:26:45Z [lamplighter] recalled 1 lesson for source/update.js
+2026-12-21T19:26:45Z [lamplighter] lighting source/update.js (attempt 1)
+2026-12-21T19:27:16Z [lamplighter] source/update.js: done
+2026-12-21T19:27:18Z [inspector] source/update.js: passed
+2026-12-21T19:27:18Z [saboteur] attacking source/update.ts
+2026-12-21T19:27:33Z [saboteur] source/update.ts survived 200 random inputs
+2026-12-21T19:27:33Z [nightclerk] lit source/update.js -> source/update.ts (91ce763, 48s)
+2026-12-21T19:27:33Z [crew] file 352/369 · 352 lit · 0 held
+2026-12-21T19:27:48Z [lamplighter] lighting source/lensIndex.js (attempt 1)
+2026-12-21T19:28:05Z [lamplighter] source/lensIndex.js: done
+2026-12-21T19:28:07Z [inspector] source/lensIndex.js: passed
+2026-12-21T19:28:07Z [saboteur] attacking source/lensIndex.ts
+2026-12-21T19:28:23Z [saboteur] source/lensIndex.ts survived 200 random inputs
+2026-12-21T19:28:24Z [nightclerk] lit source/lensIndex.js -> source/lensIndex.ts (22fa612, 36s)
+2026-12-21T19:28:24Z [crew] file 353/369 · 353 lit · 0 held
+2026-12-21T19:28:39Z [lamplighter] lighting source/useWith.js (attempt 1)
+2026-12-21T19:28:56Z [lamplighter] source/useWith.js: done
+2026-12-21T19:28:58Z [inspector] source/useWith.js: passed
+2026-12-21T19:28:58Z [saboteur] attacking source/useWith.ts
+2026-12-21T19:29:23Z [saboteur] source/useWith.ts survived 200 random inputs
+2026-12-21T19:29:23Z [nightclerk] lit source/useWith.js -> source/useWith.ts (4a17a90, 44s)
+2026-12-21T19:29:23Z [crew] file 354/369 · 354 lit · 0 held
+2026-12-21T19:29:25Z [sonar] pushed batch 49 (8 files, 4a17a90) to night-shift; SonarQube will analyze it
+2026-12-21T19:29:27Z [sonar] opened pull request #8 from night-shift into master in ChiragPatankar/ramda; SonarQube analyzes it after every push
+2026-12-21T19:29:42Z [sonar] master waits: SonarQube has not analyzed batch 49 yet
+2026-12-21T19:29:42Z [lamplighter] lighting source/project.js (attempt 1)
+2026-12-21T19:30:05Z [lamplighter] source/project.js: done
+2026-12-21T19:30:07Z [inspector] source/project.js: passed
+2026-12-21T19:30:07Z [saboteur] attacking source/project.ts
+2026-12-21T19:30:24Z [saboteur] source/project.ts survived 200 random inputs
+2026-12-21T19:30:24Z [nightclerk] lit source/project.js -> source/project.ts (41e29c6, 42s)
+2026-12-21T19:30:24Z [crew] file 355/369 · 355 lit · 0 held
+2026-12-21T19:30:40Z [sonar] quality gate on pull request #8: OK
+2026-12-21T19:30:40Z [sonar] batch 49 analyzed: 1 clean, 7 with 7 findings
+2026-12-21T19:30:40Z [sonar] master waits: source/unionWith.ts has 1 SonarQube finding (fix queued)
+2026-12-21T19:30:40Z [sonar] Tirion fixing 1 SonarQube finding in source/unionWith.ts
+2026-12-21T19:30:52Z [inspector] source/unionWith.ts: SonarQube fix passed
+2026-12-21T19:30:52Z [nightclerk] committed the SonarQube fix for source/unionWith.ts (759b9a1); it goes out with the next push
+2026-12-21T19:30:52Z [sonar] Tirion fixing 1 SonarQube finding in source/unless.ts
+2026-12-21T19:31:04Z [inspector] source/unless.ts: SonarQube fix passed
+2026-12-21T19:31:04Z [nightclerk] committed the SonarQube fix for source/unless.ts (3cb96ef); it goes out with the next push
+2026-12-21T19:31:04Z [sonar] Tirion fixing 1 SonarQube finding in source/until.ts
+2026-12-21T19:31:15Z [inspector] source/until.ts: SonarQube fix passed
+2026-12-21T19:31:15Z [nightclerk] committed the SonarQube fix for source/until.ts (6efb3ad); it goes out with the next push
+2026-12-21T19:31:15Z [sonar] Tirion fixing 1 SonarQube finding in source/unwind.ts
+2026-12-21T19:31:27Z [inspector] source/unwind.ts: SonarQube fix passed
+2026-12-21T19:31:27Z [nightclerk] committed the SonarQube fix for source/unwind.ts (85d5115); it goes out with the next push
+2026-12-21T19:31:27Z [sonar] Tirion fixing 1 SonarQube finding in source/update.ts
+2026-12-21T19:31:38Z [inspector] source/update.ts: SonarQube fix passed
+2026-12-21T19:31:38Z [nightclerk] committed the SonarQube fix for source/update.ts (7590942); it goes out with the next push
+2026-12-21T19:31:38Z [sonar] Tirion fixing 1 SonarQube finding in source/lensIndex.ts
+2026-12-21T19:31:49Z [inspector] source/lensIndex.ts: SonarQube fix passed
+2026-12-21T19:31:49Z [nightclerk] committed the SonarQube fix for source/lensIndex.ts (b334641); it goes out with the next push
+2026-12-21T19:31:49Z [sonar] Tirion fixing 1 SonarQube finding in source/useWith.ts
+2026-12-21T19:32:00Z [inspector] source/useWith.ts: SonarQube fix passed
+2026-12-21T19:32:00Z [nightclerk] committed the SonarQube fix for source/useWith.ts (404b4cf); it goes out with the next push
+2026-12-21T19:32:00Z [sonar] master waits: source/unionWith.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T19:32:00Z [lamplighter] recalled 1 lesson for source/values.js
+2026-12-21T19:32:00Z [lamplighter] lighting source/values.js (attempt 1)
+2026-12-21T19:32:23Z [lamplighter] source/values.js: done
+2026-12-21T19:32:25Z [inspector] source/values.js: passed
+2026-12-21T19:32:25Z [saboteur] attacking source/values.ts
+2026-12-21T19:32:42Z [saboteur] source/values.ts survived 200 random inputs
+2026-12-21T19:32:42Z [nightclerk] lit source/values.js -> source/values.ts (33ced92, 42s)
+2026-12-21T19:32:42Z [crew] file 356/369 · 356 lit · 0 held
+2026-12-21T19:32:57Z [lamplighter] recalled 2 lessons for source/applySpec.js
+2026-12-21T19:32:57Z [lamplighter] lighting source/applySpec.js (attempt 1)
+2026-12-21T19:33:18Z [lamplighter] source/applySpec.js: done
+2026-12-21T19:33:20Z [inspector] source/applySpec.js: passed
+2026-12-21T19:33:20Z [saboteur] attacking source/applySpec.ts
+2026-12-21T19:33:42Z [saboteur] source/applySpec.ts survived 200 random inputs
+2026-12-21T19:33:42Z [nightclerk] lit source/applySpec.js -> source/applySpec.ts (ae619ac, 45s)
+2026-12-21T19:33:42Z [crew] file 357/369 · 357 lit · 0 held
+2026-12-21T19:33:57Z [lamplighter] recalled 2 lessons for source/valuesIn.js
+2026-12-21T19:33:57Z [lamplighter] lighting source/valuesIn.js (attempt 1)
+2026-12-21T19:34:11Z [lamplighter] source/valuesIn.js: done
+2026-12-21T19:34:12Z [inspector] source/valuesIn.js: passed
+2026-12-21T19:34:12Z [saboteur] attacking source/valuesIn.ts
+2026-12-21T19:34:30Z [saboteur] source/valuesIn.ts survived 200 random inputs
+2026-12-21T19:34:30Z [nightclerk] lit source/valuesIn.js -> source/valuesIn.ts (adc77ee, 32s)
+2026-12-21T19:34:30Z [crew] file 358/369 · 358 lit · 0 held
+2026-12-21T19:34:45Z [lamplighter] recalled 1 lesson for source/view.js
+2026-12-21T19:34:45Z [lamplighter] lighting source/view.js (attempt 1)
+2026-12-21T19:35:04Z [lamplighter] source/view.js: done
+2026-12-21T19:35:06Z [inspector] source/view.js: passed
+2026-12-21T19:35:06Z [saboteur] attacking source/view.ts
+2026-12-21T19:35:22Z [saboteur] source/view.ts survived 200 random inputs
+2026-12-21T19:35:22Z [nightclerk] lit source/view.js -> source/view.ts (4e9ce53, 37s)
+2026-12-21T19:35:22Z [crew] file 359/369 · 359 lit · 0 held
+2026-12-21T19:35:37Z [lamplighter] recalled 1 lesson for source/when.js
+2026-12-21T19:35:37Z [lamplighter] lighting source/when.js (attempt 1)
+2026-12-21T19:35:51Z [lamplighter] source/when.js: done
+2026-12-21T19:35:52Z [inspector] source/when.js: passed
+2026-12-21T19:35:52Z [saboteur] attacking source/when.ts
+2026-12-21T19:36:12Z [saboteur] source/when.ts survived 200 random inputs
+2026-12-21T19:36:12Z [nightclerk] lit source/when.js -> source/when.ts (1d2d6f8, 35s)
+2026-12-21T19:36:12Z [crew] file 360/369 · 360 lit · 0 held
+2026-12-21T19:36:27Z [lamplighter] recalled 2 lessons for source/where.js
+2026-12-21T19:36:27Z [lamplighter] lighting source/where.js (attempt 1)
+2026-12-21T19:36:45Z [lamplighter] source/where.js: done
+2026-12-21T19:36:47Z [inspector] source/where.js: passed
+2026-12-21T19:36:47Z [saboteur] attacking source/where.ts
+2026-12-21T19:37:05Z [saboteur] source/where.ts survived 200 random inputs
+2026-12-21T19:37:05Z [nightclerk] lit source/where.js -> source/where.ts (af50c3d, 38s)
+2026-12-21T19:37:05Z [crew] file 361/369 · 361 lit · 0 held
+2026-12-21T19:37:20Z [lamplighter] recalled 2 lessons for source/whereAny.js
+2026-12-21T19:37:20Z [lamplighter] lighting source/whereAny.js (attempt 1)
+2026-12-21T19:37:36Z [lamplighter] source/whereAny.js: done
+2026-12-21T19:37:37Z [inspector] source/whereAny.js: passed
+2026-12-21T19:37:37Z [saboteur] attacking source/whereAny.ts
+2026-12-21T19:37:54Z [saboteur] source/whereAny.ts survived 200 random inputs
+2026-12-21T19:37:54Z [nightclerk] lit source/whereAny.js -> source/whereAny.ts (f6a0de9, 34s)
+2026-12-21T19:37:54Z [crew] file 362/369 · 362 lit · 0 held
+2026-12-21T19:37:55Z [sonar] pushed batch 50 (15 files, f6a0de9) to night-shift; SonarQube will analyze it
+2026-12-21T19:38:11Z [lamplighter] recalled 1 lesson for source/whereEq.js
+2026-12-21T19:38:11Z [lamplighter] lighting source/whereEq.js (attempt 1)
+2026-12-21T19:38:28Z [lamplighter] source/whereEq.js: done
+2026-12-21T19:38:30Z [inspector] source/whereEq.js: passed
+2026-12-21T19:38:30Z [saboteur] attacking source/whereEq.ts
+2026-12-21T19:38:48Z [saboteur] source/whereEq.ts survived 200 random inputs
+2026-12-21T19:38:48Z [nightclerk] lit source/whereEq.js -> source/whereEq.ts (7ba44b2, 37s)
+2026-12-21T19:38:49Z [crew] file 363/369 · 363 lit · 0 held
+2026-12-21T19:39:05Z [sonar] source/unionWith.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/unless.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/until.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/unwind.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/update.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/lensIndex.ts is clean now
+2026-12-21T19:39:05Z [sonar] source/useWith.ts is clean now
+2026-12-21T19:39:05Z [sonar] batch 50 analyzed: 0 clean, 7 fixed, 8 with 8 findings
+2026-12-21T19:39:05Z [sonar] master waits: source/project.ts has 1 SonarQube finding (fix queued)
+2026-12-21T19:39:05Z [sonar] Tirion fixing 1 SonarQube finding in source/project.ts
+2026-12-21T19:39:16Z [inspector] source/project.ts: SonarQube fix passed
+2026-12-21T19:39:16Z [nightclerk] committed the SonarQube fix for source/project.ts (d896b7e); it goes out with the next push
+2026-12-21T19:39:16Z [sonar] Tirion fixing 1 SonarQube finding in source/values.ts
+2026-12-21T19:39:26Z [inspector] source/values.ts: SonarQube fix passed
+2026-12-21T19:39:26Z [nightclerk] committed the SonarQube fix for source/values.ts (7f80163); it goes out with the next push
+2026-12-21T19:39:26Z [sonar] Tirion fixing 1 SonarQube finding in source/applySpec.ts
+2026-12-21T19:39:38Z [inspector] source/applySpec.ts: SonarQube fix passed
+2026-12-21T19:39:38Z [nightclerk] committed the SonarQube fix for source/applySpec.ts (3ef88ca); it goes out with the next push
+2026-12-21T19:39:38Z [sonar] Tirion fixing 1 SonarQube finding in source/valuesIn.ts
+2026-12-21T19:39:48Z [inspector] source/valuesIn.ts: SonarQube fix passed
+2026-12-21T19:39:48Z [nightclerk] committed the SonarQube fix for source/valuesIn.ts (a9461b0); it goes out with the next push
+2026-12-21T19:39:48Z [sonar] Tirion fixing 1 SonarQube finding in source/view.ts
+2026-12-21T19:39:59Z [inspector] source/view.ts: SonarQube fix passed
+2026-12-21T19:39:59Z [nightclerk] committed the SonarQube fix for source/view.ts (ab57b34); it goes out with the next push
+2026-12-21T19:39:59Z [sonar] Tirion fixing 1 SonarQube finding in source/when.ts
+2026-12-21T19:40:10Z [inspector] source/when.ts: SonarQube fix passed
+2026-12-21T19:40:10Z [nightclerk] committed the SonarQube fix for source/when.ts (eea2a54); it goes out with the next push
+2026-12-21T19:40:10Z [sonar] Tirion fixing 1 SonarQube finding in source/where.ts
+2026-12-21T19:40:21Z [inspector] source/where.ts: SonarQube fix passed
+2026-12-21T19:40:21Z [nightclerk] committed the SonarQube fix for source/where.ts (f2c4bec); it goes out with the next push
+2026-12-21T19:40:21Z [sonar] Tirion fixing 1 SonarQube finding in source/whereAny.ts
+2026-12-21T19:40:30Z [inspector] source/whereAny.ts: SonarQube fix passed
+2026-12-21T19:40:30Z [nightclerk] committed the SonarQube fix for source/whereAny.ts (5fb79e8); it goes out with the next push
+2026-12-21T19:40:30Z [sonar] master waits: source/project.ts has 1 SonarQube finding (fix committed, not analyzed again yet)
+2026-12-21T19:40:30Z [lamplighter] recalled 2 lessons for source/without.js
+2026-12-21T19:40:30Z [lamplighter] lighting source/without.js (attempt 1)
+2026-12-21T19:40:52Z [lamplighter] source/without.js: done
+2026-12-21T19:40:53Z [inspector] source/without.js: passed
+2026-12-21T19:40:53Z [saboteur] attacking source/without.ts
+2026-12-21T19:41:08Z [saboteur] source/without.ts survived 200 random inputs
+2026-12-21T19:41:08Z [nightclerk] lit source/without.js -> source/without.ts (2963197, 38s)
+2026-12-21T19:41:08Z [crew] file 364/369 · 364 lit · 0 held
+2026-12-21T19:41:23Z [lamplighter] lighting source/xor.js (attempt 1)
+2026-12-21T19:41:37Z [lamplighter] source/xor.js: done
+2026-12-21T19:41:39Z [inspector] source/xor.js: passed
+2026-12-21T19:41:39Z [saboteur] attacking source/xor.ts
+2026-12-21T19:41:53Z [saboteur] source/xor.ts survived 200 random inputs
+2026-12-21T19:41:53Z [nightclerk] lit source/xor.js -> source/xor.ts (ab3c489, 30s)
+2026-12-21T19:41:53Z [crew] file 365/369 · 365 lit · 0 held
+2026-12-21T19:42:08Z [lamplighter] lighting source/xprod.js (attempt 1)
+2026-12-21T19:42:27Z [lamplighter] source/xprod.js: done
+2026-12-21T19:42:29Z [inspector] source/xprod.js: passed
+2026-12-21T19:42:29Z [saboteur] attacking source/xprod.ts
+2026-12-21T19:42:45Z [saboteur] source/xprod.ts survived 200 random inputs
+2026-12-21T19:42:45Z [nightclerk] lit source/xprod.js -> source/xprod.ts (db6eef0, 37s)
+2026-12-21T19:42:45Z [crew] file 366/369 · 366 lit · 0 held
+2026-12-21T19:43:00Z [lamplighter] lighting source/zip.js (attempt 1)
+2026-12-21T19:43:22Z [lamplighter] source/zip.js: done
+2026-12-21T19:43:24Z [inspector] source/zip.js: passed
+2026-12-21T19:43:24Z [saboteur] attacking source/zip.ts
+2026-12-21T19:43:40Z [saboteur] source/zip.ts survived 200 random inputs
+2026-12-21T19:43:40Z [nightclerk] lit source/zip.js -> source/zip.ts (7daf6ba, 40s)
+2026-12-21T19:43:40Z [crew] file 367/369 · 367 lit · 0 held
+2026-12-21T19:43:55Z [lamplighter] recalled 1 lesson for source/zipObj.js
+2026-12-21T19:43:55Z [lamplighter] lighting source/zipObj.js (attempt 1)
+2026-12-21T19:44:15Z [lamplighter] source/zipObj.js: done
+2026-12-21T19:44:17Z [inspector] source/zipObj.js: passed
+2026-12-21T19:44:17Z [saboteur] attacking source/zipObj.ts
+2026-12-21T19:44:40Z [saboteur] source/zipObj.ts survived 200 random inputs
+2026-12-21T19:44:40Z [nightclerk] lit source/zipObj.js -> source/zipObj.ts (216f65a, 45s)
+2026-12-21T19:44:40Z [crew] file 368/369 · 368 lit · 0 held
+2026-12-21T19:44:55Z [lamplighter] recalled 2 lessons for source/zipWith.js
+2026-12-21T19:44:55Z [lamplighter] lighting source/zipWith.js (attempt 1)
+2026-12-21T19:45:21Z [lamplighter] source/zipWith.js: done
+2026-12-21T19:45:23Z [inspector] source/zipWith.js: passed
+2026-12-21T19:45:23Z [saboteur] attacking source/zipWith.ts
+2026-12-21T19:45:38Z [saboteur] source/zipWith.ts survived 200 random inputs
+2026-12-21T19:45:38Z [nightclerk] lit source/zipWith.js -> source/zipWith.ts (a06a9f4, 43s)
+2026-12-21T19:45:38Z [crew] file 369/369 · 369 lit · 0 held
+2026-12-21T19:45:40Z [sonar] pushed batch 51 (15 files, a06a9f4) to night-shift; SonarQube will analyze it
+2026-12-21T19:45:41Z [sonar] settling: the shift is over; waiting for SonarQube to pass the last batch
+2026-12-21T19:46:41Z [sonar] source/project.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/values.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/applySpec.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/valuesIn.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/view.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/when.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/where.ts is clean now
+2026-12-21T19:46:41Z [sonar] source/whereAny.ts is clean now
+2026-12-21T19:46:41Z [sonar] batch 51 analyzed: 0 clean, 8 fixed, 7 with 7 findings
+2026-12-21T19:46:41Z [sonar] master waits: source/whereEq.ts has 1 SonarQube finding (fix queued)
+2026-12-21T19:46:41Z [sonar] Tirion fixing 1 SonarQube finding in source/whereEq.ts
+2026-12-21T19:46:52Z [inspector] source/whereEq.ts: SonarQube fix passed
+2026-12-21T19:46:52Z [nightclerk] committed the SonarQube fix for source/whereEq.ts (a6018e7); it goes out with the next push
+2026-12-21T19:46:52Z [sonar] Tirion fixing 1 SonarQube finding in source/without.ts
+2026-12-21T19:47:02Z [inspector] source/without.ts: SonarQube fix passed
+2026-12-21T19:47:02Z [nightclerk] committed the SonarQube fix for source/without.ts (55d4538); it goes out with the next push
+2026-12-21T19:47:02Z [sonar] Tirion fixing 1 SonarQube finding in source/xor.ts
+2026-12-21T19:47:17Z [inspector] source/xor.ts: SonarQube fix passed
+2026-12-21T19:47:17Z [nightclerk] committed the SonarQube fix for source/xor.ts (5298885); it goes out with the next push
+2026-12-21T19:47:17Z [sonar] Tirion fixing 1 SonarQube finding in source/xprod.ts
+2026-12-21T19:47:29Z [inspector] source/xprod.ts: SonarQube fix passed
+2026-12-21T19:47:29Z [nightclerk] committed the SonarQube fix for source/xprod.ts (3cc85ed); it goes out with the next push
+2026-12-21T19:47:29Z [sonar] Tirion fixing 1 SonarQube finding in source/zip.ts
+2026-12-21T19:47:41Z [inspector] source/zip.ts: SonarQube fix passed
+2026-12-21T19:47:41Z [nightclerk] committed the SonarQube fix for source/zip.ts (c41498d); it goes out with the next push
+2026-12-21T19:47:41Z [sonar] Tirion fixing 1 SonarQube finding in source/zipObj.ts
+2026-12-21T19:47:52Z [inspector] source/zipObj.ts: SonarQube fix passed
+2026-12-21T19:47:52Z [nightclerk] committed the SonarQube fix for source/zipObj.ts (77f5cab); it goes out with the next push
+2026-12-21T19:47:52Z [sonar] Tirion fixing 1 SonarQube finding in source/zipWith.ts
+2026-12-21T19:48:03Z [inspector] source/zipWith.ts: SonarQube fix passed
+2026-12-21T19:48:03Z [nightclerk] committed the SonarQube fix for source/zipWith.ts (c4ebba7); it goes out with the next push
+2026-12-21T19:48:05Z [sonar] pushed batch 52 (7 files, c4ebba7) to night-shift; SonarQube will analyze it
+2026-12-21T19:49:06Z [sonar] source/whereEq.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/without.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/xor.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/xprod.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/zip.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/zipObj.ts is clean now
+2026-12-21T19:49:06Z [sonar] source/zipWith.ts is clean now
+2026-12-21T19:49:06Z [sonar] batch 52 analyzed: 0 clean, 7 fixed
+2026-12-21T19:49:08Z [sonar] merged batches 49–52 (23 files) into master at c4ebba7: SonarQube passed them
+2026-12-21T19:49:08Z [sonar] pull request #8 is merged with all of it; the next push opens a new one
+2026-12-21T19:49:08Z [sonar] settled: merged batches 49–52 (23 files) into master
+2026-12-21T19:49:08Z [crew] shift ended (all files done): 95 files this shift; 369 planned, 369 lit, 0 held, 0 deferred, 0 pending
+2026-12-21T19:49:40Z [nightclerk] wrote the dawn briefing
+2026-12-21T19:49:45Z [nightclerk] posted the morning report on pull request #8 in ChiragPatankar/ramda, with "Last night" in its description
