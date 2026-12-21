@@ -77,6 +77,26 @@ export interface CityDistrict {
   path: string;
 }
 
+export type CityMomentKind = 'shift' | 'power_cut' | 'sonar' | 'merge' | 'held' | 'break';
+
+/** One moment of the night, for the replay's caption line. */
+export interface CityMoment {
+  /** Milliseconds since the night started. */
+  at: number;
+  kind: CityMomentKind;
+  /** The caption, clock first, e.g. "02:41 · SonarQube passed batches 3–4 — merged 16 files into master". */
+  caption: string;
+  /** The file it is about (an index into `CityData.files`), or null. */
+  file: number | null;
+}
+
+/** A restart from the log: the city goes dark at `at` (ms since the night started); the crew was back at `back`. */
+export interface CityPowerCut {
+  at: number;
+  back: number;
+  caption: string;
+}
+
 export interface CityData {
   headline: string;
   repoName: string;
@@ -89,6 +109,10 @@ export interface CityData {
   offsetText: string;
   districts: CityDistrict[];
   files: CityFile[];
+  /** The night's moments, oldest first, from the log and the ledger. */
+  moments: CityMoment[];
+  /** Every restart, oldest first. */
+  powerCuts: CityPowerCut[];
 }
 
 export const STATUS_LABELS: Readonly<Record<CityStatus, string>> = {

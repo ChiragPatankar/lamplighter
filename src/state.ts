@@ -145,11 +145,32 @@ export interface LedgerFile {
   patch?: string;
 }
 
+/**
+ * The morning report posted on the night's pull request: saved before gh is asked (`posting`) and after (`posted` or
+ * `failed`), so a restart never posts the same shift's report twice.
+ */
+export interface MorningReportRecord {
+  runId: string;
+  /** The shift it reports: the run's resumedCount while that shift ran. */
+  shift: number;
+  pullRequest: { repo: string; number: number };
+  state: 'posting' | 'posted' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  /** Whether the comment went up, and whether the description was updated. */
+  commented?: boolean;
+  described?: boolean;
+  /** Why gh failed, when it did. */
+  reason?: string;
+}
+
 export interface Ledger {
   run: RunInfo;
   files: LedgerFile[];
   /** Present once the SonarQube Watch has run. */
   sonar?: SonarWatchState;
+  /** The last morning report posted on a pull request. */
+  morningReport?: MorningReportRecord;
 }
 
 export type FileUpdate = Partial<Omit<LedgerFile, 'path'>>;

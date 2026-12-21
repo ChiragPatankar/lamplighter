@@ -1,3 +1,8 @@
+/** "1 file", "3 files": a count with its noun. */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** True for the characters `\s` matches in a regular expression (and `String.prototype.trim` removes). */
 export function isWhitespace(char: string): boolean {
   return char.trim() === '';

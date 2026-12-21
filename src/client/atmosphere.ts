@@ -25,20 +25,27 @@ import {
   SphereGeometry,
   Sprite,
   SpriteMaterial,
+  SRGBColorSpace,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityPlan, CityStreet, Vec3 } from '../city-layout.ts';
+import { newSky, type Rgb, skyAt } from '../dawn.ts';
 import { seeded } from '../random.ts';
 import { GROUND_RADIUS, layoutSkyline, PLAZA_FEATHER, plazaFade, SKY_RADIUS, type Skyline } from '../scenery.ts';
 import { districtTexture, glowTexture, moonTexture } from './textures.ts';
 
 /** Where the moon hangs: low, behind the city and a little to the left, as seen from the opening view. */
 export const MOON_DIRECTION = new Vector3(-0.34, 0.2, -0.92).normalize();
+/** Where the first light comes up at the end of a replay: low, behind the city and to the right. */
+const DAWN_DIRECTION = new Vector3(0.55, 0.03, -0.83).normalize();
 /** The sky at the horizon and the fog are one colour, so the ground fades into the sky without a seam. */
 const HORIZON = 0x1b2249;
 const GROUND = 0x080c1d;
 const PLAZA = 0x0e1430;
+const MOON_GLOW = 0x4c5276;
+const MOON_COLOUR = 0xb9b6aa;
+const MOON_LIGHT = 1.6;
 const LAMP_SPACING = 8.5;
 
 const dummy = new Object3D();
@@ -64,6 +71,8 @@ uniform vec3 middle;
 uniform vec3 horizon;
 uniform vec3 moonGlow;
 uniform vec3 moonDirection;
+uniform vec3 dawnGlow;
+uniform vec3 dawnDirection;
 varying vec3 vDirection;
 void main() {
   vec3 direction = normalize(vDirection);
@@ -72,12 +81,15 @@ void main() {
   colour = mix(colour, top, smoothstep(0.22, 0.85, height));
   float towardsMoon = max(dot(direction, moonDirection), 0.0);
   colour += moonGlow * (pow(towardsMoon, 18.0) * 0.5 + pow(towardsMoon, 4.0) * 0.06);
+  float towardsDawn = max(dot(direction, dawnDirection), 0.0);
+  float low = 1.0 - smoothstep(0.0, 0.3, height);
+  colour += dawnGlow * low * (pow(towardsDawn, 6.0) * 0.85 + 0.25);
   gl_FragColor = vec4(colour, 1.0);
   #include <colorspace_fragment>
 }`;
 
 /** The night sky: deep blue overhead, lighter at the horizon, a little brighter around the moon. */
-function sky(): Mesh {
+function sky(): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     vertexShader: SKY_VERTEX,
     fragmentShader: SKY_FRAGMENT,
@@ -87,8 +99,10 @@ function sky(): Mesh {
       top: { value: new Color(0x03050e) },
       middle: { value: new Color(0x0a1130) },
       horizon: { value: new Color(HORIZON) },
-      moonGlow: { value: new Color(0x4c5276) },
+      moonGlow: { value: new Color(MOON_GLOW) },
       moonDirection: { value: MOON_DIRECTION },
+      dawnGlow: { value: new Color(0, 0, 0) },
+      dawnDirection: { value: DAWN_DIRECTION },
     },
   });
   const mesh = new Mesh(new SphereGeometry(SKY_RADIUS, 48, 24), material);
@@ -110,10 +124,11 @@ void main() {
 }`;
 
 const STAR_FRAGMENT = `
+uniform float visibility;
 varying float vAlpha;
 void main() {
   float glow = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
-  gl_FragColor = vec4(vec3(0.87, 0.9, 1.0) * glow * vAlpha, 1.0);
+  gl_FragColor = vec4(vec3(0.87, 0.9, 1.0) * glow * vAlpha * visibility, 1.0);
 }`;
 
 /** A geometry made of float attributes, each given as its values and how many values make one item. */
@@ -144,7 +159,7 @@ function stars(pixelRatio: number): { points: Points; material: ShaderMaterial }
   const material = new ShaderMaterial({
     vertexShader: STAR_VERTEX,
     fragmentShader: STAR_FRAGMENT,
-    uniforms: { time: { value: 0 }, pixelRatio: { value: pixelRatio } },
+    uniforms: { time: { value: 0 }, pixelRatio: { value: pixelRatio }, visibility: { value: 1 } },
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -155,7 +170,7 @@ function stars(pixelRatio: number): { points: Points; material: ShaderMaterial }
 }
 
 function moon(): Sprite {
-  const sprite = new Sprite(new SpriteMaterial({ map: moonTexture(), color: 0xb9b6aa, fog: false, depthWrite: false, transparent: true }));
+  const sprite = new Sprite(new SpriteMaterial({ map: moonTexture(), color: MOON_COLOUR, fog: false, depthWrite: false, transparent: true }));
   sprite.position.copy(MOON_DIRECTION).multiplyScalar(SKY_RADIUS * 0.8);
   sprite.scale.setScalar(460);
   sprite.renderOrder = -1;
@@ -166,7 +181,7 @@ function moon(): Sprite {
  * A slightly lighter plaza under the city whose paving fades into the ground with rounded corners: its rim is the
  * ground's own colour, so no edge shows.
  */
-function plaza(plan: CityPlan): Mesh {
+function plaza(plan: CityPlan): Mesh<PlaneGeometry, MeshLambertMaterial> {
   const { minX, maxX, minZ, maxZ } = plan.bounds;
   const halfWidth = (maxX - minX) / 2 + 8;
   const halfDepth = (maxZ - minZ) / 2 + 12;
@@ -190,9 +205,10 @@ function plaza(plan: CityPlan): Mesh {
  * An endless ground (a disc far beyond any camera, its rim lost in the fog, which is the sky's horizon colour), the
  * plaza, streets with dashed centre lines, and district names.
  */
-function ground(scene: Scene, plan: CityPlan): void {
+function ground(scene: Scene, plan: CityPlan): { floor: MeshLambertMaterial; plaza: MeshLambertMaterial } {
   const floor = new Mesh(new CircleGeometry(GROUND_RADIUS, 96).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: GROUND }));
-  scene.add(floor, plaza(plan));
+  const paving = plaza(plan);
+  scene.add(floor, paving);
 
   const roads = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x171f40 }), plan.streets.length);
   const dashesPerStreet = plan.streets.map((street) => Math.max(0, Math.floor((street.x2 - street.x1) / 4)));
@@ -210,6 +226,7 @@ function ground(scene: Scene, plan: CityPlan): void {
     }
   });
   scene.add(roads, dashes);
+  return { floor: floor.material, plaza: paving.material };
 }
 
 /** Each district's name painted on the street in front of it, reading from the opening view. */
@@ -240,8 +257,14 @@ function lampSpots(streets: readonly CityStreet[]): Vector3[] {
   return spots;
 }
 
+/** What a power cut turns off: each light's material and its brightness with the power on. */
+interface Light {
+  material: MeshBasicMaterial | PointsMaterial;
+  colour: Color;
+}
+
 /** Street lamps along every street: a pole, a bright head, a soft glow and a pool of light on the ground. */
-function streetLamps(scene: Scene, plan: CityPlan): void {
+function streetLamps(scene: Scene, plan: CityPlan): Light[] {
   const spots = lampSpots(plan.streets);
   const poles = new InstancedMesh(new CylinderGeometry(0.05, 0.08, 1, 6).translate(0, 0.5, 0), new MeshLambertMaterial({ color: 0x2a3358 }), spots.length);
   const heads = new InstancedMesh(new SphereGeometry(0.17, 10, 8), new MeshBasicMaterial({ color: new Color(1, 0.86, 0.6) }), spots.length);
@@ -263,6 +286,7 @@ function streetLamps(scene: Scene, plan: CityPlan): void {
     new PointsMaterial({ map: glow, color: 0xffbf6b, size: 5, transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false }),
   );
   scene.add(poles, heads, pools, halos);
+  return [heads.material, pools.material, halos.material].map((material) => ({ material, colour: material.color.clone() }));
 }
 
 /** Shared by the skyline's towers and lights: how much of the horizon's haze lies between the camera and a point. */
@@ -301,6 +325,7 @@ ${HAZE}
 uniform vec3 horizon;
 uniform float time;
 uniform float pixelRatio;
+uniform float power;
 attribute vec3 tint;
 attribute float size;
 attribute float blink;
@@ -309,7 +334,7 @@ void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   // sign(time) keeps every light steady while time stands still (reduced motion), and out of step otherwise.
   float pulse = 1.0 - blink * 0.65 * (0.5 - 0.5 * cos(time * 2.0 + position.x * sign(time)));
-  vColour = mix(tint * pulse, horizon, hazeAt(world.xyz));
+  vColour = mix(tint * pulse * power, horizon, hazeAt(world.xyz));
   gl_PointSize = size * pixelRatio;
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
@@ -366,14 +391,14 @@ function skylineLights(layout: Skyline, uniforms: Record<string, { value: unknow
  * A distant skyline standing on the horizon all around: dark merged silhouettes fading with distance, a few dim
  * windows and blinking aircraft lights. Never clickable. Returns the lights' uniforms, to move the blink along.
  */
-function skyline(scene: Scene, farthest: number, pixelRatio: number): { time: { value: number } } {
+function skyline(scene: Scene, farthest: number, pixelRatio: number): { time: { value: number }; power: { value: number }; horizon: { value: Color } } {
   const layout = layoutSkyline(farthest);
   const haze = { hazeNear: { value: layout.near * 0.9 }, hazeFar: { value: layout.far * 1.1 }, horizon: { value: new Color(HORIZON) } };
   const towers = new Mesh(
     towerGeometry(layout),
     new ShaderMaterial({ vertexShader: TOWER_VERTEX, fragmentShader: TOWER_FRAGMENT, uniforms: { ...haze, silhouette: { value: new Color(0x03050f) } } }),
   );
-  const lightUniforms = { ...haze, time: { value: 0 }, pixelRatio: { value: pixelRatio } };
+  const lightUniforms = { ...haze, time: { value: 0 }, pixelRatio: { value: pixelRatio }, power: { value: 1 } };
   scene.add(towers, skylineLights(layout, lightUniforms));
   return lightUniforms;
 }
@@ -381,6 +406,14 @@ function skyline(scene: Scene, farthest: number, pixelRatio: number): { time: { 
 export interface Atmosphere {
   /** Moves the stars' twinkle along; `seconds` stays still when motion is reduced. */
   update(seconds: number): void;
+  /** The sky, fog, ground and light `share` of the way from night (0: the page's own palette) to first light (1). */
+  setSky(share: number): void;
+  /** The street lamps' and the skyline's lights at `level`: 1 normally, near 0 in a power cut. */
+  setPower(level: number): void;
+}
+
+function setSrgb(colour: Color, [r, g, b]: Rgb, scale = 1): void {
+  colour.setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
 }
 
 /**
@@ -393,23 +426,59 @@ export function addAtmosphere(
   plan: CityPlan,
   options: { viewDistance: number; farthest: number; pixelRatio: number; districts: readonly { name: string; path: string }[] },
 ): Atmosphere {
-  scene.fog = new FogExp2(HORIZON, 0.42 / options.viewDistance);
-  scene.add(new HemisphereLight(0x5b6cc0, 0x0b0e1f, 2.4));
-  const moonLight = new DirectionalLight(0xc0ccff, 1.6);
+  const fog = new FogExp2(HORIZON, 0.42 / options.viewDistance);
+  scene.fog = fog;
+  const hemisphere = new HemisphereLight(0x5b6cc0, 0x0b0e1f, 2.4);
+  scene.add(hemisphere);
+  const moonLight = new DirectionalLight(0xc0ccff, MOON_LIGHT);
   moonLight.position.copy(MOON_DIRECTION).multiplyScalar(100);
   const fill = new DirectionalLight(0xffb36b, 0.35);
   fill.position.set(30, 20, 80);
   scene.add(moonLight, fill);
   const field = stars(options.pixelRatio);
-  scene.add(sky(), field.points, moon());
-  ground(scene, plan);
+  const dome = sky();
+  const moonSprite = moon();
+  scene.add(dome, field.points, moonSprite);
+  const floors = ground(scene, plan);
   scene.add(...districtSigns(plan, options.districts));
-  streetLamps(scene, plan);
+  const lamps = streetLamps(scene, plan);
   const lights = skyline(scene, options.farthest, options.pixelRatio);
+
+  // Made once: changing the sky every frame of a replay allocates nothing.
+  const now = newSky();
+  const groundBase = new Color(GROUND);
+  const scratch = new Color();
+  const uniforms = dome.material.uniforms;
   return {
     update(seconds) {
       field.material.uniforms.time.value = seconds;
       lights.time.value = seconds;
+    },
+    setSky(share) {
+      skyAt(share, now);
+      setSrgb(uniforms.top.value, now.top);
+      setSrgb(uniforms.middle.value, now.middle);
+      setSrgb(uniforms.horizon.value, now.horizon);
+      setSrgb(uniforms.dawnGlow.value, now.glow, now.glowStrength);
+      uniforms.moonGlow.value.setHex(MOON_GLOW).multiplyScalar(now.moon);
+      fog.color.copy(uniforms.horizon.value);
+      lights.horizon.value.copy(uniforms.horizon.value);
+      setSrgb(floors.floor.color, now.ground);
+      // The plaza's rim is the ground's own colour: tinted by the same factor, it stays seamless.
+      setSrgb(scratch, now.ground);
+      floors.plaza.color.setRGB(scratch.r / groundBase.r, scratch.g / groundBase.g, scratch.b / groundBase.b);
+      setSrgb(hemisphere.color, now.hemisphereSky);
+      setSrgb(hemisphere.groundColor, now.hemisphereGround);
+      hemisphere.intensity = now.hemisphereIntensity;
+      moonLight.intensity = MOON_LIGHT * now.moon;
+      moonSprite.material.color.setHex(MOON_COLOUR).multiplyScalar(now.moon);
+      field.material.uniforms.visibility.value = now.stars;
+    },
+    setPower(level) {
+      lights.power.value = level;
+      for (const lamp of lamps) {
+        lamp.material.color.copy(lamp.colour).multiplyScalar(level);
+      }
     },
   };
 }

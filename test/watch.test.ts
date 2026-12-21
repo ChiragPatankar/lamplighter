@@ -6,7 +6,7 @@ import { loadBriefing } from '../src/briefing.ts';
 import type { LamplighterConfig } from '../src/config.ts';
 import { PULL_REQUEST_TITLE } from '../src/github.ts';
 import { checkFixSuppressions } from '../src/inspector.ts';
-import { LEDGER_MD } from '../src/morning.ts';
+import { GAZETTE_HTML, LEDGER_MD } from '../src/morning.ts';
 import { runNight } from '../src/night.ts';
 import { type SonarClient, type SonarIssue, type SonarPullRequestAnalysis, SonarUnavailableError } from '../src/sonar.ts';
 import { type Ledger, loadLedger, saveLedger, type SonarFinding } from '../src/state.ts';
@@ -16,6 +16,7 @@ import {
   type FakeGh,
   type FakeGhOptions,
   fakeGh,
+  fakeGhState,
   fakeLessons,
   fakeTirion,
   git,
@@ -766,4 +767,49 @@ test('a restart after a crash mid-merge reaches the same state, pushing nothing 
   crash();
   git(s.origin, 'update-ref', 'refs/heads/main', first.sha);
   await restart();
+});
+
+// --- The pull request is the morning report ---
+
+test("a shift that ends normally posts the morning report on the night's pull request once, and a restart does not post it again", async () => {
+  const s = setup();
+  const settings = config(s, { batchSize: 2 });
+  const log = memoryLog();
+
+  await runNight({ config: settings, stateDir: s.stateDir, runsDir: s.runsDir, log, push: true, sonar: fakeSonar(s.repo, s.origin), ...fakeTime() });
+
+  const ledger = ledgerOf(s);
+  const latest = ledger.sonar?.pullRequest?.number;
+  const state = fakeGhState(s.gh);
+  // The night's latest pull request, though it is merged by now.
+  assert.deepEqual(state.comments.map((comment) => comment.number), [latest]);
+  const [comment] = state.comments;
+  assert.ok(comment.body.startsWith('## \u{1F3EE} Good morning from the night shift on `night/ramda`'));
+  assert.ok(comment.body.includes('**Merged into main: 3 files · Waiting in this pull request: 0 files**'));
+  assert.ok(comment.body.includes(`> ${loadBriefing(s.stateDir, ledger.run.id)?.text.slice(0, 40)}`));
+  assert.equal(comment.body.includes(s.work), false);
+  assert.ok(state.pullRequests.find((pr) => pr.number === latest)?.body.includes('### Last night'));
+  assert.deepEqual([ledger.morningReport?.state, ledger.morningReport?.shift], ['posted', 0]);
+  // Posted last, after the briefing and the Morning Ledger.
+  assert.equal(log.lines.at(-1), `[nightclerk] posted the morning report on pull request #${latest} in ${GITHUB_REPO}, with "Last night" in its description`);
+  assert.ok(existsSync(join(s.runsDir, GAZETTE_HTML)));
+
+  const again = memoryLog();
+  await runNight({ config: settings, stateDir: s.stateDir, runsDir: s.runsDir, log: again, push: true, sonar: fakeSonar(s.repo, s.origin), ...fakeTime() });
+  assert.equal(fakeGhState(s.gh).comments.length, 1);
+  assert.ok(again.lines.some((line) => line.endsWith('; not posting it again')));
+});
+
+test('gh refusing the morning report is logged and never fatal: the briefing and the Morning Ledger are still written', async () => {
+  const s = setup({}, { refuseWrites: true });
+  const log = memoryLog();
+
+  const summary = await runNight({ config: config(s), stateDir: s.stateDir, runsDir: s.runsDir, log, push: true, sonar: fakeSonar(s.repo, s.origin), ...fakeTime() });
+
+  assert.equal(summary.stopReason, 'all files done');
+  assert.ok(log.lines.some((line) => line.includes('could not finish the morning report on pull request #1 in night/ramda, carrying on: gh pr comment failed')));
+  assert.equal(ledgerOf(s).morningReport?.state, 'failed');
+  assert.ok(loadBriefing(s.stateDir, ledgerOf(s).run.id));
+  assert.ok(existsSync(join(s.runsDir, LEDGER_MD)));
+  assert.equal(fakeGhState(s.gh).comments.length, 0);
 });

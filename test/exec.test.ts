@@ -13,6 +13,12 @@ test('excerpt caps the length', () => {
   assert.ok(text.endsWith('…'));
 });
 
+test('execCommand writes the given input to standard input, and gives none without it', async () => {
+  const piped = await execCommand('/bin/cat', [], '.', { input: 'a long body\nwith `quotes` and $vars\n', timeoutMs: 10_000 });
+  assert.deepEqual(piped, { exitCode: 0, stdout: 'a long body\nwith `quotes` and $vars\n', stderr: '' });
+  assert.deepEqual(await execCommand('/bin/cat', [], '.'), { exitCode: 0, stdout: '', stderr: '' });
+});
+
 test('execCommand captures output and exit code', async () => {
   const result = await execCommand('/bin/sh', ['-c', 'echo out; echo err >&2; exit 3'], '.');
   assert.deepEqual(result, { exitCode: 3, stdout: 'out\n', stderr: 'err\n' });

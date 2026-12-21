@@ -4,6 +4,7 @@ import { STATUS_LABELS } from './city-data.ts';
 import { toTsPath } from './git.ts';
 import { pullRequestUrl } from './github.ts';
 import type { LearnedLesson } from './lessons.ts';
+import { eventNumber as num, eventText as str, type NightMoment, nightMoments, type PowerCut, powerCuts } from './night-moments.ts';
 import { mainBranchName, promotionStatus } from './promotion.ts';
 import {
   type CurvePoint,
@@ -16,7 +17,7 @@ import {
   type StatusCounts,
   summarize,
 } from './state.ts';
-import { trimEndWhere } from './text.ts';
+import { plural, trimEndWhere } from './text.ts';
 
 /** One line of events.jsonl. */
 export interface NightEvent {
@@ -129,6 +130,8 @@ export interface SonarSummary {
   /** Findings Tirion fixed tonight, by rule, most first. */
   fixedByRule: { rule: string; count: number }[];
   qualityGate?: { status: string; checkedAt: string };
+  /** The quality gate of the night's latest pull request, as the Watch last read it. */
+  pullRequestGate?: { number: number; status: string; checkedAt: string };
   notes: SonarNote[];
   /** How far the night's work got: into the main branch, or waiting in the pull request; absent before the Watch merged. */
   promotion?: ReportPromotion;
@@ -243,9 +246,17 @@ export interface ReportModel {
   /** The Night Clerk's dawn briefing; absent until a shift has ended normally. */
   briefing?: { text: string; source: Briefing['source'] };
   omega: OmegaTraces;
+  /** Each time the shift was killed or stopped and came back, from the log. */
+  powerCuts: PowerCut[];
+  /** The night's moments, oldest first, for the replay's captions. */
+  moments: NightMoment[];
+  /** The Night Clerk's model as the night recorded it, e.g. "ollama:qwen3:8b"; absent when not recorded. */
+  clerkModel?: string;
 }
 
 const HOUR_MS = 3_600_000;
+/** The Lamplighter Gazette, written next to the Morning Ledger. */
+export const GAZETTE_FILE = 'morning-gazette.html';
 /** A patch longer than this is cut short in the page; the patch file has all of it. */
 export const PATCH_EMBED_CHARS = 40_000;
 export const PATCH_TRUNCATED = '\n... truncated, see the patch file\n';
@@ -365,6 +376,9 @@ function reportFile(file: LedgerFile, start: number, lines: Readonly<Record<stri
   };
 }
 
+/** How a lit file's merge text starts when it waits in the pull request; the reason follows. */
+export const WAITING_PREFIX = 'Waiting in the pull request: ';
+
 /** Each pushed file's place in words, by .ts path: "Merged into master" or "Waiting in the pull request: <reason>". */
 export function mergeTexts(ledger: Ledger): Map<string, string> {
   const texts = new Map<string, string>();
@@ -376,7 +390,7 @@ export function mergeTexts(ledger: Ledger): Map<string, string> {
     texts.set(path, `Merged into ${ledger.sonar.branch}`);
   }
   for (const [path, reason] of status.waiting) {
-    texts.set(path, `Waiting in the pull request: ${reason}`);
+    texts.set(path, `${WAITING_PREFIX}${reason}`);
   }
   return texts;
 }
@@ -432,11 +446,18 @@ export function sonarSummary(ledger: Ledger): SonarSummary {
     batches: ledger.sonar?.batches.length ?? 0,
     fixedByRule: [...rules].map(([rule, total]) => ({ rule, count: total })).sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule)),
     ...(ledger.sonar?.qualityGate ? { qualityGate: ledger.sonar.qualityGate } : {}),
+    ...pullRequestGate(ledger),
     notes: checked
       .filter((file) => file.sonar?.status === 'issues')
       .map((file) => ({ path: toTsPath(file.path), issues: file.sonar?.issues ?? [], fixAttempts: file.sonar?.fixAttempts ?? 0 })),
     ...(promotion ? { promotion } : {}),
   };
+}
+
+function pullRequestGate(ledger: Ledger): Pick<SonarSummary, 'pullRequestGate'> {
+  const pullRequest = ledger.sonar?.pullRequest;
+  const gate = pullRequest?.qualityGate;
+  return pullRequest && gate ? { pullRequestGate: { number: pullRequest.number, status: gate.status, checkedAt: gate.checkedAt } } : {};
 }
 
 function firstLine(text: string): string {
@@ -506,19 +527,7 @@ export function curveWithLessons(curve: readonly CurvePoint[], lessons: readonly
   return [...hours.values()].sort((a, b) => a.hour - b.hour);
 }
 
-function str(event: NightEvent, key: string): string {
-  const value = event[key];
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : '?';
-}
-
-function num(event: NightEvent, key: string): number | undefined {
-  const value = event[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+export { plural };
 
 function resumedCounts(event: NightEvent): string {
   const counts = event.counts;
@@ -668,6 +677,8 @@ export function buildReport({ ledger, events, lessons, lines, now, repo, briefin
   const merge = mergeTexts(ledger);
   const files = ledger.files.map((file) => reportFile(file, start, lines, merge));
   const identity = repo ?? repoIdentity(ledger.run.targetRepo, undefined);
+  const held = heldFiles(ledger, patches);
+  const clerkModel = clerkModelOf(events);
   return {
     runId: ledger.run.id,
     repoName: identity.name,
@@ -683,14 +694,23 @@ export function buildReport({ ledger, events, lessons, lines, now, repo, briefin
     files,
     districts: groupDistricts(files),
     curve: curveWithLessons(learningCurve(ledger), lessons, start),
-    held: heldFiles(ledger, patches),
+    held,
     lessons: lessons.map(({ text, tags, learnedFrom, failedCheck, learnedAt }) => ({ text, tags, learnedFrom, failedCheck, learnedAt })),
     incidents: incidents(events),
     tirion: tirionUsage(events),
     sonar: sonarSummary(ledger),
     ...(briefing?.runId === ledger.run.id ? { briefing: { text: briefing.text, source: briefing.source } } : {}),
     omega: omegaTraces(events, omega),
+    powerCuts: powerCuts(events),
+    moments: nightMoments(ledger, events, held),
+    ...(clerkModel ? { clerkModel } : {}),
   };
+}
+
+/** The Night Clerk's model, as the night's last `clerk` event recorded it. */
+function clerkModelOf(events: readonly NightEvent[]): string | undefined {
+  const model = events.filter((event) => event.event === 'clerk' && typeof event.model === 'string').at(-1)?.model;
+  return typeof model === 'string' && model !== '' ? model : undefined;
 }
 
 // --- Formatting shared by both renderers ---

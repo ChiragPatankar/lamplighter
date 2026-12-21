@@ -84,8 +84,8 @@ export interface PullRequestTarget {
 }
 
 /** Runs gh through `exec`, like git; throws with gh's own words when it fails, is missing or times out. */
-async function gh(exec: Exec, ghBin: string, cwd: string, args: readonly string[]): Promise<string> {
-  const result = await exec(ghBin, args, cwd, { timeoutMs: GH_TIMEOUT_MS });
+async function gh(exec: Exec, ghBin: string, cwd: string, args: readonly string[], input?: string): Promise<string> {
+  const result = await exec(ghBin, args, cwd, input === undefined ? { timeoutMs: GH_TIMEOUT_MS } : { timeoutMs: GH_TIMEOUT_MS, input });
   if (result.exitCode !== 0) {
     const said = result.timedOut ? 'timed out' : excerpt(combinedOutput(result), 200) || `exit code ${result.exitCode}`;
     throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${said}`);
@@ -109,6 +109,38 @@ export async function openPullRequests(exec: Exec, ghBin: string, cwd: string, {
     const number = typeof entry === 'object' && entry !== null ? (entry as { number?: unknown }).number : undefined;
     return typeof number === 'number' && Number.isSafeInteger(number) && number > 0 ? [number] : [];
   });
+}
+
+/** One pull request, in the GitHub repo `repo` ("owner/name"): always named with --repo, so gh never guesses upstream. */
+export interface PullRequestRef {
+  repo: string;
+  number: number;
+}
+
+/** Posts a comment on the pull request; the body goes on standard input, so no length or quoting limit applies. */
+export async function commentOnPullRequest(exec: Exec, ghBin: string, cwd: string, { repo, number }: PullRequestRef, body: string): Promise<void> {
+  await gh(exec, ghBin, cwd, ['pr', 'comment', String(number), '--repo', repo, '--body-file', '-'], body);
+}
+
+/** The pull request's description as it is now. */
+export async function pullRequestDescription(exec: Exec, ghBin: string, cwd: string, { repo, number }: PullRequestRef): Promise<string> {
+  const stdout = await gh(exec, ghBin, cwd, ['pr', 'view', String(number), '--repo', repo, '--json', 'body']);
+  let value: unknown;
+  try {
+    value = JSON.parse(stdout);
+  } catch {
+    throw new Error('gh pr view failed: its reply is not JSON');
+  }
+  const body = typeof value === 'object' && value !== null ? (value as { body?: unknown }).body : undefined;
+  if (typeof body !== 'string') {
+    throw new Error('gh pr view failed: its reply has no body');
+  }
+  return body;
+}
+
+/** Replaces the pull request's description; the body goes on standard input. */
+export async function editPullRequestDescription(exec: Exec, ghBin: string, cwd: string, { repo, number }: PullRequestRef, body: string): Promise<void> {
+  await gh(exec, ghBin, cwd, ['pr', 'edit', String(number), '--repo', repo, '--body-file', '-'], body);
 }
 
 /** Opens the pull request and returns its number. */

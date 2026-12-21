@@ -5,6 +5,7 @@ import {
   formatClock,
   formatNumber,
   formatOffset,
+  GAZETTE_FILE,
   headline,
   omegaSentence,
   patchCommand,
@@ -40,9 +41,11 @@ export function escapeMarkdown(text: string): string {
 const md = escapeMarkdown;
 
 /** A path or other literal as inline code, safe in a table. */
-function code(text: string): string {
+export function markdownCode(text: string): string {
   return `\`${text.replaceAll('`', "'").replaceAll('|', '\\|').replaceAll('\n', ' ')}\``;
 }
+
+const code = markdownCode;
 
 function table(header: readonly string[], rows: readonly string[][], align: readonly string[]): string[] {
   return [`| ${header.join(' | ')} |`, `|${align.join('|')}|`, ...rows.map((row) => `| ${row.join(' | ')} |`)];
@@ -188,6 +191,8 @@ export function renderMarkdown(model: ReportModel, options: MarkdownOptions = {}
     `# ${md(headline(model))}`,
     '',
     `_The Morning Ledger for ${code(model.repoName)}_ · ${md(subline(model))}`,
+    '',
+    `The night on one front page, what went wrong first: [the Lamplighter Gazette](${GAZETTE_FILE}).`,
     '',
     ...briefing(model),
     '```text',

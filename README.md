@@ -31,7 +31,15 @@ Built for the [Night Shift hackathon](https://wemakedevs.org/hackathons/nightshi
 3. A failure teaches the Night Clerk a lesson, kept in Omega memory; later files are given the lessons that match them.
 4. With `--push`, the **SonarQube Watch** pushes in batches to a work branch, opened as one pull request that SonarQube analyzes, hands SonarQube's findings back to Tirion, and moves the main branch forward only once SonarQube has passed the work.
 5. Pull the plug at any point: the ledger and checkpoints are written atomically, and the next start resumes the file in flight at the step it was on.
-6. When the shift ends normally, the Night Clerk writes the dawn briefing, and the Morning Ledger (`runs/morning-ledger.html` and `.md`) shows the night.
+6. When the shift ends normally, the Night Clerk writes the dawn briefing, the Morning Ledger (`runs/morning-ledger.html` and `.md`) and the Lamplighter Gazette (`runs/morning-gazette.html`) show the night, and with `--push` the morning report goes up as a comment on the night's pull request (see [The morning report](#the-morning-report)).
+
+## The morning report
+
+The morning report comes in three parts. Every number in them comes from the ledger and the night log, never from a model, and each says as plainly what went wrong as what went right: held files, SonarQube findings left for a human, work waiting in the pull request, and every restart.
+
+- **The dawn replay.** In the 3D city, "▶ Replay the night" (or `#replay` at the end of the page's URL) plays the night in 20 to 30 seconds. The sky moves from deep night to first light as the windows light up; every restart in the log is a power cut, when the whole city goes dark for a moment at the time it happened; a held window flickers when the replay reaches it; and a caption at the bottom tells each moment, e.g. `02:40 · SonarQube found 2 issues in batch 4 — Tirion fixed both`. The slider has a red mark at each power cut and a green one at each merge.
+- **The Lamplighter Gazette.** `runs/morning-gazette.html`, written with the Morning Ledger and linked from it, is the night as an old newspaper's front page: a headline picked from the night's numbers, "What went wrong" first, the dawn briefing as the lead story, the quality gates as the weather, SonarQube's beat, the Night Clerk's lessons, held files in the classifieds with the command to pick up Tirion's last attempt, and the night's receipt. It needs no script or network, reads on a phone and prints on one page.
+- **The pull request comment.** When a shift ends normally and the Watch has a pull request for the night, the Night Clerk posts one comment on it with `gh` (so GitHub emails it to you): the dawn briefing, the tally, what was merged and what waits, what went wrong, and a checklist of the waiting files. It also adds a "Last night" section to the pull request's description. The ledger records the post, so a restart never posts the same shift twice, and `gh` failing is logged and never stops the briefing or the Morning Ledger.
 
 ## The dawn briefing
 

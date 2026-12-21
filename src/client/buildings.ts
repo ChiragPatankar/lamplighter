@@ -49,6 +49,9 @@ const DARK_GLASS = new Color(0x0f152c);
 const DECO_COLOURS = [DARK_GLASS, DARK_GLASS, DARK_GLASS, DARK_GLASS, new Color(0x222b52), new Color(0x4a3a2a)];
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const DECO_PITCH = 1.05;
+const BEACON = new Color(0xff3a30);
+/** How long a window flickers when the replay reaches the moment its file was held, in seconds. */
+const FLICKER_SECONDS = 0.7;
 
 type Triple = [number, number, number];
 
@@ -165,7 +168,13 @@ export class CityBlocks {
   private readonly markers: WindowParts;
   private readonly outline: LineSegments;
   private readonly selection: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  private readonly beacons = new MeshBasicMaterial({ color: 0xff3a30, transparent: true });
+  private readonly beacons = new MeshBasicMaterial({ color: BEACON, transparent: true });
+  /** Every light a power cut turns off, with its colour while the power is on. */
+  private readonly lights: { material: MeshBasicMaterial; colour: Color }[] = [];
+  /** Held windows flickering now, with when they started (-1: at the next frame). */
+  private readonly flickering = new Map<number, number>();
+  private seconds = 0;
+  private power = 1;
   private readonly fileOfWindow: number[] = [];
   private readonly windowOfFile = new Map<number, number>();
   private readonly buildingOfFile = new Map<number, number>();
@@ -214,7 +223,25 @@ export class CityBlocks {
     );
     this.selection.visible = false;
     this.group.add(this.bodies, this.windows, this.lamps.mesh, this.markers.mesh, this.outline, this.selection, ...this.details());
+    for (const mesh of [this.windows, this.lamps.mesh, this.markers.mesh]) {
+      this.addLight(mesh.material);
+    }
     data.files.forEach((_, file) => this.refresh(file));
+  }
+
+  private addLight(material: Material | Material[]): void {
+    if (material instanceof MeshBasicMaterial) {
+      this.lights.push({ material, colour: material.color.clone() });
+    }
+  }
+
+  /** Every window, lamp, marker and beacon at `level`: 1 normally, near 0 in a power cut. */
+  setPower(level: number): void {
+    this.power = level;
+    for (const light of this.lights) {
+      light.material.color.copy(light.colour).multiplyScalar(level);
+    }
+    this.beacons.color.copy(BEACON).multiplyScalar(level);
   }
 
   private buildWindows(): InstancedMesh {
@@ -234,8 +261,10 @@ export class CityBlocks {
   private details(): Object3D[] {
     const { buildings } = this.plan;
     const tall = buildings.filter((building) => building.floors >= 5 && building.index % 2 === 0);
+    const decorations = new MeshBasicMaterial();
+    this.addLight(decorations);
     return [
-      instanced(new PlaneGeometry(1, 1), new MeshBasicMaterial(), buildings.flatMap(decoration)),
+      instanced(new PlaneGeometry(1, 1), decorations, buildings.flatMap(decoration)),
       instanced(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0x252e5a }), buildings.flatMap(ledges)),
       instanced(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshLambertMaterial({ color: 0x1e2650 }), buildings.flatMap(rooftop)),
       instanced(
@@ -277,17 +306,24 @@ export class CityBlocks {
     return this.shown[file] ?? 'pending';
   }
 
-  /** Shows the city `t` ms into the night, or as it ended; returns how many windows are lit. */
+  /**
+   * Shows the city `t` ms into the night, or as it ended; returns how many windows are lit. A window the replay reaches
+   * at the moment its file was held flickers a moment first.
+   */
   show(t: number, final: boolean): number {
     let lit = 0;
-    this.data.files.forEach((file, index) => {
-      const status = final ? file.status : statusAt(file, t);
+    const { files } = this.data;
+    for (let index = 0; index < files.length; index += 1) {
+      const status = final ? files[index].status : statusAt(files[index], t);
       if (this.shown[index] !== status) {
+        if (status === 'held' && !final) {
+          this.flickering.set(index, -1);
+        }
         this.shown[index] = status;
         this.refresh(index);
       }
       lit += status === 'lit' ? 1 : 0;
-    });
+    }
     return lit;
   }
 
@@ -330,14 +366,23 @@ export class CityBlocks {
   /** Pulses work in progress and the selected window, and blinks the beacons. */
   animate(seconds: number, reducedMotion: boolean): void {
     this.wave = reducedMotion ? 0.6 : 0.5 + 0.5 * Math.sin(seconds * 3);
+    this.seconds = seconds;
     for (const file of this.pulsing) {
+      this.paint(file);
+    }
+    for (const [file, started] of this.flickering) {
+      if (started < 0 && !reducedMotion) {
+        this.flickering.set(file, seconds);
+      } else if (started < 0 || seconds - started > FLICKER_SECONDS || this.shown[file] !== 'held') {
+        this.flickering.delete(file);
+      }
       this.paint(file);
     }
     if (this.selected >= 0) {
       this.paint(this.selected);
       this.selection.material.opacity = 0.3 + 0.5 * this.wave;
     }
-    this.beacons.opacity = reducedMotion || Math.sin(seconds * 2.2) > 0.4 ? 1 : 0.12;
+    this.beacons.opacity = (reducedMotion || Math.sin(seconds * 2.2) > 0.4 ? 1 : 0.12) * Math.max(this.power, 0.25);
   }
 
   /** Brings a file's window, lamp and marker in line with what it shows now. */
@@ -362,6 +407,10 @@ export class CityBlocks {
     scratch.copy(STATUS_COLOURS[status]);
     if (status === 'in_progress') {
       scratch.multiplyScalar(0.4 + 0.6 * this.wave);
+    }
+    const started = this.flickering.get(file);
+    if (started !== undefined && started >= 0) {
+      scratch.multiplyScalar(Math.floor((this.seconds - started) * 9) % 2 === 0 ? 1 : 0.2);
     }
     if (file === this.selected) {
       scratch.lerp(SELECTED, 0.2 + 0.4 * this.wave);

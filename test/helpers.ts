@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LamplighterConfig } from '../src/config.ts';
@@ -78,18 +78,32 @@ export interface FakeGh {
   bin: string;
   /** One JSON line per call: gh's arguments. */
   callsFile: string;
-  /** The pull requests it opened, as JSON. */
+  /** The pull requests it opened (with their descriptions) and the comments posted on them, as JSON. */
   stateFile: string;
 }
 
 export interface FakeGhOptions {
   /** This many first calls fail, as without a network. */
   failures?: number;
+  /** `pr comment` and `pr edit` fail, as when the token may not write to the repo. */
+  refuseWrites?: boolean;
+}
+
+/** What the fake gh holds: its pull requests and the comments posted on them. */
+export interface FakeGhState {
+  pullRequests: { number: number; repo: string; base: string; head: string; state: string; body: string }[];
+  comments: { number: number; repo: string; body: string }[];
+}
+
+export function fakeGhState(gh: FakeGh): FakeGhState {
+  return existsSync(gh.stateFile) ? (JSON.parse(readFileSync(gh.stateFile, 'utf8')) as FakeGhState) : { pullRequests: [], comments: [] };
 }
 
 /**
  * A stand-in for GitHub's CLI over a bare origin: `pr create` opens a pull request and prints its URL, `pr list`
  * prints the open ones from a head branch. Like GitHub, a pull request whose base holds its head is merged.
+ * `pr view --json body` prints a description, `pr comment` and `pr edit` read theirs from standard input
+ * (`--body-file -`), merged pull requests included.
  */
 export function fakeGh(dir: string, origin: string, options: FakeGhOptions = {}): FakeGh {
   const bin = join(dir, 'fake-gh.mjs');
@@ -101,7 +115,7 @@ import { execFileSync } from 'node:child_process';
 const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(args) + '\\n');
 const file = ${JSON.stringify(stateFile)};
-const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { failures: ${options.failures ?? 0}, next: 1, pullRequests: [] };
+const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { failures: ${options.failures ?? 0}, next: 1, pullRequests: [], comments: [] };
 const save = () => writeFileSync(file, JSON.stringify(state, null, 2));
 if (state.failures > 0) {
   state.failures -= 1;
@@ -128,11 +142,34 @@ if (args[0] === 'pr' && args[1] === 'list') {
   const open = state.pullRequests.filter((pr) => pr.state === 'OPEN' && pr.repo === flag('--repo') && pr.head === flag('--head'));
   process.stdout.write(JSON.stringify(open.map((pr) => ({ number: pr.number }))) + '\\n');
 } else if (args[0] === 'pr' && args[1] === 'create') {
-  const pr = { number: state.next, repo: flag('--repo'), base: flag('--base'), head: flag('--head'), state: 'OPEN' };
+  const pr = { number: state.next, repo: flag('--repo'), base: flag('--base'), head: flag('--head'), state: 'OPEN', body: flag('--body') };
   state.next += 1;
   state.pullRequests.push(pr);
   save();
   process.stdout.write('https://github.com/' + pr.repo + '/pull/' + pr.number + '\\n');
+} else if (args[0] === 'pr' && ['view', 'comment', 'edit'].includes(args[1])) {
+  const pr = state.pullRequests.find((candidate) => candidate.number === Number(args[2]) && candidate.repo === flag('--repo'));
+  if (!pr) {
+    save();
+    process.stderr.write('GraphQL: Could not resolve to a PullRequest with the number of ' + args[2] + '\\n');
+    process.exit(1);
+  }
+  if (args[1] === 'view') {
+    save();
+    process.stdout.write(JSON.stringify({ body: pr.body }) + '\\n');
+  } else if (${JSON.stringify(options.refuseWrites ?? false)}) {
+    save();
+    process.stderr.write('GraphQL: Resource not accessible by integration\\n');
+    process.exit(1);
+  } else {
+    const body = flag('--body-file') === '-' ? readFileSync(0, 'utf8') : '';
+    if (args[1] === 'comment') {
+      state.comments.push({ number: pr.number, repo: pr.repo, body });
+    } else {
+      pr.body = body;
+    }
+    save();
+  }
 } else {
   process.stderr.write('unknown command: ' + args.join(' ') + '\\n');
   process.exit(2);

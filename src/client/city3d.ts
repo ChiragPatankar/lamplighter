@@ -31,6 +31,8 @@ export interface City3d extends ReplayView {
   escape(): void;
   /** While something covers the whole city, it is not drawn. */
   setCovered(covered: boolean): void;
+  /** Calls `then` once the opening flight has landed (at once when it has, or when motion is reduced). */
+  whenSettled(then: () => void): void;
 }
 
 type Hit = { kind: 'window'; file: number; building: number } | { kind: 'building'; building: number };
@@ -84,6 +86,7 @@ class NightCity implements City3d {
   private focused = -1;
   private selected = -1;
   private covered = false;
+  private settled: (() => void)[] = [];
 
   constructor(
     private readonly stage: HTMLElement,
@@ -171,6 +174,23 @@ class NightCity implements City3d {
   private introLanded(): void {
     this.introFlying = false;
     this.updateOrbit();
+    this.flushSettled();
+  }
+
+  private flushSettled(): void {
+    const waiting = this.settled;
+    this.settled = [];
+    for (const then of waiting) {
+      then();
+    }
+  }
+
+  whenSettled(then: () => void): void {
+    if (this.introFlying) {
+      this.settled.push(then);
+    } else {
+      then();
+    }
   }
 
   private listen(canvas: HTMLCanvasElement): void {
@@ -295,6 +315,7 @@ class NightCity implements City3d {
   private focus(building: number): void {
     this.focused = building;
     this.introFlying = false;
+    this.flushSettled();
     this.back.hidden = false;
     this.updateOrbit();
     this.flyTo(facadeView(this.plan.buildings[building]));
@@ -340,6 +361,17 @@ class NightCity implements City3d {
     this.replaying = on;
     this.replayOrbit = on;
     this.updateOrbit();
+  }
+
+  /** The sky follows the replay from night to first light; null brings back the page's own night. */
+  dawn(share: number | null): void {
+    this.atmosphere.setSky(share ?? 0);
+  }
+
+  /** A power cut: every window, lamp and far light at `level`. */
+  power(level: number): void {
+    this.blocks.setPower(level);
+    this.atmosphere.setPower(level);
   }
 
   private resize(): void {

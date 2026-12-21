@@ -1,6 +1,7 @@
 import { buildSync } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import type { CityData, CityFile, CityPatch, CitySonar } from './city-data.ts';
+import type { CityData, CityFile, CityMoment, CityPatch, CityPowerCut, CitySonar } from './city-data.ts';
+import { powerCutText } from './night-moments.ts';
 import {
   fileDurationText,
   fileStatusText,
@@ -133,6 +134,34 @@ function cityFile(model: ReportModel, file: ReportFile, district: number, offset
   };
 }
 
+/** Milliseconds from the night's start to `iso`; never before the start. */
+function sinceStart(model: ReportModel, iso: string): number {
+  return Math.max(0, Date.parse(iso) - Date.parse(model.night.start));
+}
+
+/** "01:12 · power cut — …": a caption, its wall-clock time first. */
+export function captionText(iso: string, text: string, utcOffsetMinutes: number): string {
+  return `${formatClock(iso, utcOffsetMinutes)} · ${text}`;
+}
+
+/** The replay's captions and blackouts, from the report's moments and power cuts. */
+export function replayStory(model: ReportModel, utcOffsetMinutes: number): { moments: CityMoment[]; powerCuts: CityPowerCut[] } {
+  const fileIndex = new Map(model.files.map((file, index) => [file.path, index]));
+  return {
+    moments: model.moments.map((moment) => ({
+      at: sinceStart(model, moment.at),
+      kind: moment.kind,
+      caption: captionText(moment.at, moment.text, utcOffsetMinutes),
+      file: moment.path === undefined ? null : (fileIndex.get(moment.path) ?? null),
+    })),
+    powerCuts: model.powerCuts.map((cut) => ({
+      at: sinceStart(model, cut.at),
+      back: sinceStart(model, cut.backAt),
+      caption: captionText(cut.at, powerCutText(cut), utcOffsetMinutes),
+    })),
+  };
+}
+
 /** Everything the page's city needs, file by file in the ledger's order. */
 export function cityData(model: ReportModel, utcOffsetMinutes: number): CityData {
   const districtOf = new Map<ReportFile, number>();
@@ -146,5 +175,6 @@ export function cityData(model: ReportModel, utcOffsetMinutes: number): CityData
     offsetText: formatOffset(utcOffsetMinutes),
     districts: model.districts.map(({ name, path }) => ({ name, path })),
     files: model.files.map((file) => cityFile(model, file, districtOf.get(file) ?? 0, utcOffsetMinutes)),
+    ...replayStory(model, utcOffsetMinutes),
   };
 }

@@ -4,7 +4,7 @@ import type { City3d } from './city3d.ts';
 import { startCity3d } from './city3d.ts';
 import { setupDashboard } from './dashboard.ts';
 import { byId } from './dom.ts';
-import { setupReplay } from './replay.ts';
+import { type Replay, setupReplay } from './replay.ts';
 
 function readData(): CityData | undefined {
   const text = byId('city-data')?.textContent;
@@ -54,7 +54,26 @@ function show3d(data: CityData): City3d | undefined {
   }
 }
 
+/** The Gazette sits next to the page: its links get their target here, so the page itself names no file to load. */
+function linkGazette(): void {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('a[data-gazette]')) {
+    link.href = link.dataset.gazette ?? '';
+  }
+}
+
+/** The overview's "Replay the night" button, and #replay in the URL, start the replay; the deep link once `ready`. */
+function replayEntry(replay: Replay | undefined, ready: (then: () => void) => void): void {
+  if (!replay) {
+    return;
+  }
+  byId<HTMLButtonElement>('replay-night')?.addEventListener('click', () => replay.start());
+  if (location.hash === '#replay') {
+    ready(() => replay.start());
+  }
+}
+
 function main(): void {
+  linkGazette();
   const data = readData();
   if (!data) {
     return;
@@ -63,13 +82,13 @@ function main(): void {
   if (!city) {
     const map = city2dView(data);
     if (map) {
-      setupReplay(data, map);
+      replayEntry(setupReplay(data, map), (then) => then());
     }
     return;
   }
   // Nothing to draw while the dashboard covers the city.
   const dashboard = setupDashboard((open) => city.setCovered(open));
-  setupReplay(data, city);
+  replayEntry(setupReplay(data, city), (then) => city.whenSettled(then));
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') {
       return;

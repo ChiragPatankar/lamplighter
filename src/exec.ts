@@ -11,6 +11,8 @@ export interface CommandResult {
 export interface ExecOptions {
   /** Kill the program and everything it started after this long. */
   timeoutMs?: number;
+  /** Written to the program's standard input, which is then closed; without it, standard input is empty. */
+  input?: string;
 }
 
 /** Runs a program without a shell; injectable so the agents can be tested with fake results. */
@@ -32,9 +34,14 @@ function killGroup(pid: number | undefined): void {
 
 export const execCommand: Exec = (file, args, cwd, options = {}) =>
   new Promise((resolve) => {
-    const { timeoutMs } = options;
+    const { timeoutMs, input } = options;
     // With a time limit the program leads its own process group, so the kill reaches its children too.
-    const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: timeoutMs !== undefined });
+    const child = spawn(file, args, { cwd, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], detached: timeoutMs !== undefined });
+    if (input !== undefined && child.stdin) {
+      // A program that exits without reading all of it closes the pipe: that is its business, not an error here.
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(input);
+    }
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -50,10 +57,10 @@ export const execCommand: Exec = (file, args, cwd, options = {}) =>
         timer = setTimeout(() => finish({ exitCode: 137, stdout, stderr }), KILL_SETTLE_MS);
       }, timeoutMs);
     }
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout += chunk.toString();
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();
     });
     child.on('error', (error) => finish({ exitCode: 127, stdout, stderr: `${stderr}${error.message}` }));
@@ -64,8 +71,9 @@ export const execCommand: Exec = (file, args, cwd, options = {}) =>
  * Like execCommand, but blocks the event loop until the program exits. A signal handler uses it so the
  * shift cannot take another step (and touch the ledger) while it stops Tirion.
  */
-export const execBlocking: Exec = (file, args, cwd) => {
-  const result = spawnSync(file, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+export const execBlocking: Exec = (file, args, cwd, options = {}) => {
+  const { input } = options;
+  const result = spawnSync(file, args, { cwd, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   const stderr = `${result.stderr ?? ''}${result.error ? result.error.message : ''}`;
   return Promise.resolve({ exitCode: result.error ? 127 : (result.status ?? 1), stdout: result.stdout ?? '', stderr });
 };

@@ -10,6 +10,7 @@ import { isGitRepo, localPaths, pathScrubber } from './paths.ts';
 import {
   buildReport,
   countLines,
+  GAZETTE_FILE,
   type HeldPatch,
   type OmegaTraces,
   parseEvents,
@@ -18,6 +19,7 @@ import {
   type ReportInputs,
   type ReportModel,
 } from './report.ts';
+import { renderGazette } from './render-gazette.ts';
 import { renderHtml } from './render-html.ts';
 import { renderMarkdown } from './render-md.ts';
 import { type Ledger, loadLedger } from './state.ts';
@@ -25,6 +27,7 @@ import { countTraceEvents, futureAgiTracing, traceFile } from './traces.ts';
 
 export const LEDGER_HTML = 'morning-ledger.html';
 export const LEDGER_MD = 'morning-ledger.md';
+export const GAZETTE_HTML = GAZETTE_FILE;
 
 export interface MorningLedgerOptions {
   stateDir: string;
@@ -37,6 +40,8 @@ export interface MorningLedgerOptions {
 export interface WrittenLedger {
   html: string;
   md: string;
+  /** The Lamplighter Gazette, written next to the ledger. */
+  gazette: string;
   model: ReportModel;
 }
 
@@ -174,7 +179,7 @@ function writeAtomic(path: string, contents: string): void {
   renameSync(`${path}.tmp`, path);
 }
 
-/** Writes morning-ledger.html and morning-ledger.md to the runs dir; undefined when there is no ledger yet. */
+/** Writes morning-ledger.html, morning-ledger.md and the Gazette to the runs dir; undefined when there is no ledger yet. */
 export async function writeMorningLedger({ stateDir, runsDir, now = new Date(), utcOffsetMinutes }: MorningLedgerOptions): Promise<WrittenLedger | undefined> {
   const model = await buildMorningModel(stateDir, runsDir, now);
   if (!model) {
@@ -184,9 +189,11 @@ export async function writeMorningLedger({ stateDir, runsDir, now = new Date(), 
   mkdirSync(runsDir, { recursive: true });
   const html = join(runsDir, LEDGER_HTML);
   const md = join(runsDir, LEDGER_MD);
+  const gazette = join(runsDir, GAZETTE_HTML);
   writeAtomic(html, renderHtml(model, { utcOffsetMinutes: offset }));
   writeAtomic(md, renderMarkdown(model, { utcOffsetMinutes: offset }));
-  return { html, md, model };
+  writeAtomic(gazette, renderGazette(model, { utcOffsetMinutes: offset }));
+  return { html, md, gazette, model };
 }
 
 export interface RefreshOptions {

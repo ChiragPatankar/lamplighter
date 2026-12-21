@@ -9,6 +9,7 @@ import {
   fileDurationText,
   fileStatusText,
   formatOffset,
+  GAZETTE_FILE,
   type HeldFile,
   headline,
   omegaSentence,
@@ -25,7 +26,8 @@ import {
   subline,
 } from './report.ts';
 import { seeded } from './random.ts';
-import { cityData, clientBundle, scriptJson } from './render-city3d.ts';
+import { cityData, clientBundle, replayStory, scriptJson } from './render-city3d.ts';
+import { replayAt, replayTimeline } from './replay-timeline.ts';
 
 export interface HtmlOptions {
   /** Times are shown at this UTC offset, in minutes. */
@@ -296,14 +298,33 @@ export function renderCity(model: ReportModel, utcOffsetMinutes: number): string
   ].join('');
 }
 
+/** Small marks under the replay's slider: a red one at each power cut, a green one at each merge, each with its caption. */
+export function replayTicks(model: ReportModel, utcOffsetMinutes: number): string {
+  const { moments, powerCuts } = replayStory(model, utcOffsetMinutes);
+  const timeline = replayTimeline(model.night.durationMs, powerCuts.map((cut) => cut.at));
+  const tick = (at: number, kind: string, title: string) => {
+    const left = ((replayAt(timeline, at) / timeline.total) * 100).toFixed(2);
+    return `<i class="tick tick-${kind}" style="left:${left}%" title="${esc(title)}"></i>`;
+  };
+  const marks = [
+    ...powerCuts.map((cut) => tick(cut.at, 'cut', cut.caption)),
+    ...moments.filter((moment) => moment.kind === 'merge').map((moment) => tick(moment.at, 'merge', moment.caption)),
+  ];
+  return marks.length === 0 ? '' : `<div class="ticks">${marks.join('')}</div>`;
+}
+
 function replayControls(model: ReportModel, utcOffsetMinutes: number): string {
   const end = formatClock(model.night.end, utcOffsetMinutes);
   return [
     '<div class="replay">',
+    '<p id="caption" class="caption" aria-live="polite" hidden></p>',
     '<button type="button" id="play" aria-label="Replay the night">',
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-play" d="M4 2.5v11l9-5.5z"/><path class="icon-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
     '<span>Replay the night</span></button>',
+    '<div class="scrub">',
     '<input type="range" id="scrub" min="0" max="1000" value="1000" aria-label="Time of night">',
+    replayTicks(model, utcOffsetMinutes),
+    '</div>',
     `<div class="clock"><span id="clock">${end}</span><small>${esc(formatOffset(utcOffsetMinutes))}</small></div>`,
     `<div class="tally"><span id="tally">${formatNumber(model.counts.lit)}</span> lit</div>`,
     '</div>',
@@ -507,6 +528,11 @@ const LEGEND: readonly (readonly [string, string])[] = [
   ['sonar', 'SonarQube finding'],
 ];
 
+/** A link to the Gazette next to the page; the script gives it its target, so the page names nothing to load. */
+function gazetteLink(className: string, text: string): string {
+  return `<a class="${className}" data-gazette="${esc(GAZETTE_FILE)}">${esc(text)}</a>`;
+}
+
 /** The headline, legend and buttons over the 3D city; hidden until the script has a WebGL city to show. */
 function stage(model: ReportModel): string {
   const legend = LEGEND.map(([key, label]) => `<li><i class="sw sw-${key}"></i>${esc(label)}</li>`).join('');
@@ -518,9 +544,11 @@ function stage(model: ReportModel): string {
     model.briefing ? `<p class="stage-briefing">${esc(briefingTeaser(model.briefing.text))}</p>` : '',
     `<ul class="legend3d" aria-label="What the windows show">${legend}</ul>`,
     '<p class="stage-hint">Drag to look around, click a building, click a window</p>',
+    gazetteLink('stage-gazette', 'Read the Gazette'),
     '</div>',
     '<div class="stage-actions">',
     '<button type="button" id="back" class="pill-button" hidden>Back to city</button>',
+    '<button type="button" id="replay-night" class="pill-button">\u25b6 Replay the night</button>',
     '<button type="button" id="open-dashboard" class="pill-button primary" aria-controls="dashboard" aria-expanded="false">Dashboard</button>',
     '</div>',
     '<div id="hover-label" class="hover-label" hidden></div>',
@@ -600,13 +628,26 @@ code{font:0.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd5
 .st-lit .lamp{display:inline}
 @keyframes flicker{0%{opacity:.25}50%{opacity:.8}100%{opacity:.45}}
 @keyframes twinkle{from{opacity:.25}to{opacity:.9}}
-.replay{display:flex;align-items:center;gap:18px;max-width:1100px;margin:0 auto;padding:16px 28px 20px}
+.replay{position:relative;display:flex;align-items:center;gap:18px;max-width:1100px;margin:0 auto;padding:16px 28px 20px}
 .replay button{display:inline-flex;align-items:center;gap:10px;background:transparent;color:var(--text);border:1px solid #3a4677;border-radius:999px;padding:8px 16px 8px 12px;font:inherit;font-size:14px;cursor:pointer}
 .replay button:hover,.replay button:focus-visible{border-color:var(--amber);outline:none}
 .replay button svg{width:14px;height:14px;fill:var(--amber)}
 .replay .icon-pause,.replay.playing .icon-play{display:none}
 .replay.playing .icon-pause{display:inline}
-.replay input{flex:1;accent-color:var(--amber);min-width:120px}
+.scrub{position:relative;flex:1;min-width:120px}
+.scrub input{display:block;width:100%;margin:0;accent-color:var(--amber)}
+.ticks{position:absolute;left:8px;right:8px;top:100%;height:10px}
+.tick{position:absolute;top:2px;width:3px;height:8px;margin-left:-1.5px;border-radius:1px}
+.tick-cut{background:var(--red)}
+.tick-merge{background:#4fd18b}
+.caption{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);width:max-content;max-width:min(680px,calc(100% - 24px));margin:0;padding:7px 14px;border-radius:10px;background:rgba(9,13,31,.85);border:1px solid rgba(255,181,71,.35);color:var(--text);font-size:14px;line-height:1.4;text-align:center;pointer-events:none;animation:caption-in .3s ease-out}
+.caption[data-kind=power_cut],.caption[data-kind=held]{border-color:rgba(255,90,78,.7)}
+.caption[data-kind=merge]{border-color:rgba(79,209,139,.7)}
+@keyframes caption-in{from{opacity:0}to{opacity:1}}
+.city.blackout .bldg .wins{fill:#141a33;filter:none}
+.city.blackout .bldg .lamp{display:none}
+.gazette-line{margin:12px 0 0;color:var(--muted);font-size:15px}
+.gazette-link{color:var(--amber);font-weight:600;text-underline-offset:3px}
 .clock{font:600 22px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--amber);font-variant-numeric:tabular-nums}
 .clock small{display:block;margin-top:4px;font:11px system-ui,sans-serif;color:var(--muted);letter-spacing:.08em}
 .tally{color:var(--muted);font-size:14px;white-space:nowrap}
@@ -675,8 +716,8 @@ footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px
 footer p{margin:4px 0}
 @media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.tile:first-child{grid-column:span 2}}
 @media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px}.replay input{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
-@media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins{animation:none}}
+@media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px 20px}.scrub{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
+@media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins,.caption{animation:none}}
 `;
 
 /** The 3D city's stage, and the dashboard sliding over it; `.mode-3d` is set by the script once WebGL works. */
@@ -703,7 +744,8 @@ const STAGE_STYLE = `
 .sw-lamp{width:7px;height:7px;border-radius:50%;background:#ffd27a;box-shadow:0 0 6px #ffd27a}
 .sw-sonar{width:7px;height:7px;background:#ff3b30}
 .stage-hint{margin:10px 0 0;font-size:12.5px;color:#8f99bf}
-.stage-actions{position:absolute;top:18px;right:18px;display:flex;gap:10px}
+.stage-gazette{display:inline-block;margin-top:10px;color:var(--amber);font-size:13px;font-weight:600;text-underline-offset:3px;pointer-events:auto}
+.stage-actions{position:absolute;top:18px;right:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:calc(100% - 36px)}
 .pill-button{font:inherit;font-size:14px;font-weight:600;color:var(--text);background:rgba(9,13,31,.72);border:1px solid #3a4677;border-radius:999px;padding:9px 18px;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .pill-button:hover,.pill-button:focus-visible{border-color:var(--amber);outline:none}
 .pill-button.primary{background:var(--amber);border-color:var(--amber);color:#1d1406;box-shadow:0 0 24px rgba(255,181,71,.28)}
@@ -732,6 +774,7 @@ const STAGE_STYLE = `
 @keyframes card-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .stage .replay{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(760px,calc(100% - 36px));max-width:none;margin:0;padding:10px 12px 10px 14px;background:rgba(9,13,31,.7);border:1px solid rgba(160,175,230,.14);border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
 .stage .clock{font-size:18px}
+.stage .caption{bottom:calc(100% + 14px);font-size:15px}
 .dash-close{position:sticky;top:16px;float:right;z-index:2;margin:16px 18px 0 0}
 .mode-3d .dashboard{position:fixed;inset:0;z-index:20;overflow-y:auto;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .5s cubic-bezier(.22,.8,.24,1),visibility 0s linear .5s}
 .mode-3d .dashboard.open{transform:none;visibility:visible;transition:transform .5s cubic-bezier(.22,.8,.24,1)}
@@ -765,6 +808,7 @@ export function renderHtml(model: ReportModel, options: HtmlOptions = {}): strin
     `<p class="eyebrow">The Morning Ledger · ${esc(model.repoName)}</p>`,
     `<h1>${esc(headline(model))}</h1>`,
     `<p class="sub">${esc(subline(model))}</p>`,
+    `<p class="gazette-line">${gazetteLink('gazette-link', 'Read the Lamplighter Gazette')} \u00b7 the night on one front page, what went wrong first</p>`,
     briefingBlock(model),
     statTilesHtml(model),
     promotionLine(model),

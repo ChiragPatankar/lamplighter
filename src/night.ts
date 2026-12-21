@@ -9,6 +9,7 @@ import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
 import { type NightLog, withoutLocalPaths } from './log.ts';
 import { buildMorningModel, loadRepoIdentity, refreshMorningLedger } from './morning.ts';
+import { postMorningReport } from './morning-post.ts';
 import { localPaths } from './paths.ts';
 import { createSonarClient, type SonarClient } from './sonar.ts';
 import { createLedger, type Ledger, type LedgerFile, loadLedger, nextFile, saveLedger, type StatusCounts, summarize } from './state.ts';
@@ -40,8 +41,11 @@ export interface NightOptions {
   sonar?: SonarClient;
   /** Where the crew keeps and finds its lessons; without them it does not learn. */
   lessons?: CrewLessons;
-  /** Who writes the dawn briefing; without a writer, it is written from the night's numbers alone. */
-  briefing?: { writer: BriefingWriter; timeoutMs?: number };
+  /**
+   * Who writes the dawn briefing; without a writer, it is written from the night's numbers alone. `model` names the
+   * Night Clerk's model in the log (e.g. "ollama:qwen3:8b"), so the Gazette's receipt can tell a local one.
+   */
+  briefing?: { writer: BriefingWriter; timeoutMs?: number; model?: string };
   exec?: Exec;
   clock?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -189,6 +193,23 @@ function logTracing(log: NightLog): void {
   log.event('crew', 'tracing', { file: file !== undefined && file !== '', futureAgi });
 }
 
+/** The Night Clerk's model, named in the log: a model name, never a key. */
+function logClerk(log: NightLog, model: string | undefined): void {
+  if (model) {
+    log.event('nightclerk', 'clerk', { model });
+  }
+}
+
+/** The morning report on the night's pull request, from the night as the Morning Ledger has it. Never throws. */
+async function postMorning(crew: Crew, processed: number): Promise<void> {
+  try {
+    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock());
+    await postMorningReport(crew, model, { processed });
+  } catch (error) {
+    crew.log.line('nightclerk', `could not post the morning report, carrying on: ${errorMessage(error)}`);
+  }
+}
+
 /** The Night Clerk's morning note, from the night as the Morning Ledger has it. Never throws. */
 async function writeDawnBriefing(crew: Crew, options: NightOptions): Promise<void> {
   try {
@@ -233,6 +254,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const remainingMs = () => deadline - clock().getTime();
   log.line('crew', formatHeader(ledger));
   logTracing(log);
+  logClerk(log, options.briefing?.model);
   await sweepStaleTirion(crew);
   const watch = createWatch(crew, options, sleep);
 
@@ -269,5 +291,9 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   log.event('crew', 'shift_end', { ...summary });
   await writeDawnBriefing(crew, options);
   await refreshMorningLedger(crew);
+  // Last, so a slow or failing gh never holds up the briefing or the Morning Ledger.
+  if (watch) {
+    await postMorning(crew, processed);
+  }
   return summary;
 }

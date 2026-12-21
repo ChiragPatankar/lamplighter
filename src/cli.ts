@@ -118,7 +118,7 @@ async function night(values: Values): Promise<void> {
     effort: values.effort,
     push: values.push,
     lessons: crewLessons(values['state-dir']),
-    briefing: { writer: agentBriefingWriter(clerkModel()) },
+    briefing: { writer: agentBriefingWriter(clerkModel()), model: clerkModel() },
   };
   const log = createNightLog(values['runs-dir']);
   for (const [signal, code] of [
@@ -171,8 +171,8 @@ async function ledger(stateDir: string, runsDir: string): Promise<void> {
     return;
   }
   const { counts } = written.model;
-  const [html, md] = [written.html, written.md].map((path) => relative(process.cwd(), path));
-  console.log(`Wrote ${html} and ${md}: ${counts.lit} of ${written.model.total} lit, ${counts.held} held`);
+  const [html, md, gazette] = [written.html, written.md, written.gazette].map((path) => relative(process.cwd(), path));
+  console.log(`Wrote ${html}, ${md} and ${gazette}: ${counts.lit} of ${written.model.total} lit, ${counts.held} held`);
 }
 
 async function main(): Promise<void> {
