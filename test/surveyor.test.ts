@@ -115,7 +115,15 @@ test('maps files to their tests and counts imports', () => {
 
 const ramdaDir = resolve('../ramda');
 
-test('surveys the real Ramda checkout', { skip: !existsSync(join(ramdaDir, 'source')) && 'no ../ramda checkout' }, () => {
+/** Why the real-checkout survey cannot run: no ../ramda, or one a night shift has already migrated in part. */
+function ramdaSkip(): string | false {
+  if (!existsSync(join(ramdaDir, 'source'))) {
+    return 'no ../ramda checkout';
+  }
+  return existsSync(join(ramdaDir, 'source/internal/_curry1.js')) ? false : '../ramda is already migrated in part';
+}
+
+test('surveys the real Ramda checkout', { skip: ramdaSkip() }, () => {
   const paths = surveyRepo(ramdaDir, RAMDA_SURVEY).files.map((file) => file.path);
 
   assert.ok(paths.length > 300, `expected more than 300 files, found ${paths.length}`);

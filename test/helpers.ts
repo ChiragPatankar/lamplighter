@@ -206,6 +206,7 @@ export function testConfig(repo: string, overrides: Partial<LamplighterConfig> =
       batchSize: 8,
       analysisTimeoutMinutes: 20,
       maxFixAttempts: 1,
+      settleAfterBatches: 3,
     },
     ...overrides,
   };
@@ -227,16 +228,23 @@ export function fakeLessons(
 export interface MemoryLog extends NightLog {
   lines: string[];
   events: { agent: AgentName; event: string }[];
+  /** The same events with their fields. */
+  details: { agent: AgentName; event: string; data: Record<string, unknown> }[];
 }
 
 export function memoryLog(): MemoryLog {
   const lines: string[] = [];
   const events: { agent: AgentName; event: string }[] = [];
+  const details: MemoryLog['details'] = [];
   return {
     lines,
     events,
+    details,
     line: (agent, message) => lines.push(`[${agent}] ${message}`),
-    event: (agent, event) => events.push({ agent, event }),
+    event: (agent, event, data = {}) => {
+      events.push({ agent, event });
+      details.push({ agent, event, data });
+    },
   };
 }
 

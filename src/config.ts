@@ -28,6 +28,11 @@ export interface SonarConfig {
   analysisTimeoutMinutes: number;
   /** Tirion's attempts at fixing one file's findings. */
   maxFixAttempts: number;
+  /**
+   * Settle once this many pushed batches wait in the pull request and the crew can clear every blocker: stop starting
+   * new files, push the fixes and wait for SonarQube until it passes them. 0 turns settling off.
+   */
+  settleAfterBatches: number;
 }
 
 /** The target repo and how to check it, read from lamplighter.config.json. */
@@ -85,6 +90,7 @@ const DEFAULTS = {
     batchSize: 8,
     analysisTimeoutMinutes: 20,
     maxFixAttempts: 1,
+    settleAfterBatches: 3,
   },
 };
 
@@ -126,8 +132,10 @@ function sonarConfig(raw: Partial<SonarConfig> | undefined, configPath: string):
       throw new TypeError(`sonar.${key} must be a whole number of 1 or more in ${configPath}`);
     }
   }
-  if (!Number.isInteger(sonar.maxFixAttempts) || sonar.maxFixAttempts < 0) {
-    throw new TypeError(`sonar.maxFixAttempts must be a whole number of 0 or more in ${configPath}`);
+  for (const key of ['maxFixAttempts', 'settleAfterBatches'] as const) {
+    if (!Number.isInteger(sonar[key]) || sonar[key] < 0) {
+      throw new TypeError(`sonar.${key} must be a whole number of 0 or more in ${configPath}`);
+    }
   }
   return sonar;
 }

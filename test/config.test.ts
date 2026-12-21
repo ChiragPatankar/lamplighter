@@ -44,6 +44,7 @@ const SONAR_DEFAULTS = {
   batchSize: 8,
   analysisTimeoutMinutes: 20,
   maxFixAttempts: 1,
+  settleAfterBatches: 3,
 };
 
 test('the SonarQube Watch watches the Ramda fork on SonarQube Cloud by default, and in the shipped config', () => {
@@ -54,6 +55,19 @@ test('the SonarQube Watch watches the Ramda fork on SonarQube Cloud by default, 
 test('a sonar section overrides only the settings it names', () => {
   const config = loadConfig(configFile({ sonar: { batchSize: 3, maxFixAttempts: 0 } }), {});
   assert.deepEqual(config.sonar, { ...SONAR_DEFAULTS, batchSize: 3, maxFixAttempts: 0 });
+});
+
+test('settleAfterBatches is a whole number of 0 or more, and 0 turns settling off', () => {
+  for (const settleAfterBatches of [0, 1, 12]) {
+    assert.equal(loadConfig(configFile({ sonar: { settleAfterBatches } }), {}).sonar.settleAfterBatches, settleAfterBatches);
+  }
+  for (const settleAfterBatches of [-1, 2.5, '3', null, true]) {
+    assert.throws(
+      () => loadConfig(configFile({ sonar: { settleAfterBatches } }), {}),
+      /sonar\.settleAfterBatches must be a whole number of 0 or more/,
+      JSON.stringify(settleAfterBatches),
+    );
+  }
 });
 
 test('a sonar section with an unusable host or count is refused', () => {

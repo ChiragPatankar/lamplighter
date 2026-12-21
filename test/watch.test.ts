@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,6 +25,7 @@ import {
   gitRepo,
   memoryLog,
   SONAR_FIX_LINE,
+  SOURCE_FILES,
   tempDir,
   testConfig,
   withGithubOrigin,
@@ -99,12 +101,12 @@ function fakeSonar(repo: string, origin: string, options: FakeSonarOptions = {})
   };
 }
 
-/** A clock that moves on 61 s every time it is read, and a sleep that moves it on by the time slept. */
-function fakeTime(): { clock: () => Date; sleep: (ms: number) => Promise<void> } {
+/** A clock that moves on 61 s (or `stepMs`) every time it is read, and a sleep that moves it on by the time slept. */
+function fakeTime(stepMs = 61_000): { clock: () => Date; sleep: (ms: number) => Promise<void> } {
   let now = Date.parse('2026-12-19T00:00:00Z');
   return {
     clock: () => {
-      now += 61_000;
+      now += stepMs;
       return new Date(now);
     },
     sleep: async (ms) => {
@@ -124,8 +126,8 @@ interface Setup {
 }
 
 /** A target repo whose origin is the GitHub repo night/ramda (pushes go to a bare repo), and a fake gh for it. */
-function setup(tirionOptions: Parameters<typeof fakeTirion>[1] = {}, ghOptions: FakeGhOptions = {}): Setup {
-  const repo = gitRepo();
+function setup(tirionOptions: Parameters<typeof fakeTirion>[1] = {}, ghOptions: FakeGhOptions = {}, files = SOURCE_FILES): Setup {
+  const repo = gitRepo(files);
   const origin = withGithubOrigin(repo);
   const work = tempDir('watch');
   return {
@@ -812,4 +814,242 @@ test('gh refusing the morning report is logged and never fatal: the briefing and
   assert.ok(loadBriefing(s.stateDir, ledgerOf(s).run.id));
   assert.ok(existsSync(join(s.runsDir, LEDGER_MD)));
   assert.equal(fakeGhState(s.gh).comments.length, 0);
+});
+
+// --- Settling: the main branch catches up during the night ---
+
+const SETTLING = '[sonar] settling: main is 2 batches behind, pausing new files until SonarQube passes the fixes';
+
+function settleEvents(log: ReturnType<typeof memoryLog>, event: 'settle_started' | 'settle_ended'): Record<string, unknown>[] {
+  return log.details.filter((detail) => detail.event === event).map((detail) => detail.data);
+}
+
+/** The index of the first log line that starts with `start`, or -1. */
+function lineIndex(log: ReturnType<typeof memoryLog>, start: string): number {
+  return log.lines.findIndex((line) => line.startsWith(start));
+}
+
+/** Five small files, none importing another. */
+const FIVE_FILES: Record<string, string> = Object.fromEntries(
+  ['a', 'b', 'c', 'd', 'e'].map((name) => [`source/${name}.js`, `export default function ${name}(x) {\n  return x;\n}\n`]),
+);
+
+test('the treadmill: every batch brings a finding, and settling lets main catch up during the night', async () => {
+  const s = setup({}, {}, FIVE_FILES);
+  const log = memoryLog();
+  const findings = Object.fromEntries(['b', 'c', 'd', 'e'].map((name) => [`source/${name}.ts`, [FINDING]]));
+  const sonar = fakeSonar(s.repo, s.origin, { findings });
+
+  const summary = await runNight({ config: config(s, { batchSize: 1, settleAfterBatches: 2 }), stateDir: s.stateDir, log, push: true, sonar, ...fakeTime() });
+
+  assert.equal(summary.counts.lit, 5);
+  const ledger = ledgerOf(s);
+  assert.deepEqual(batchStatuses(ledger), [
+    [1, ['source/a.ts'], 'merged'],
+    [2, ['source/b.ts'], 'merged'],
+    [3, ['source/b.ts', 'source/c.ts'], 'merged'],
+    // Settling pushed c's fix on its own, right away, instead of waiting for the next lit file.
+    [4, ['source/c.ts'], 'merged'],
+    [5, ['source/d.ts'], 'merged'],
+    [6, ['source/d.ts', 'source/e.ts'], 'merged'],
+    [7, ['source/e.ts'], 'merged'],
+  ]);
+  assert.deepEqual(sonarStatuses(ledger).map(([, status]) => status), ['clean', 'fixed', 'fixed', 'fixed', 'fixed']);
+  assert.equal(git(s.origin, 'rev-parse', 'main'), git(s.repo, 'rev-parse', 'HEAD'));
+  // Between files once; e is the last file, so the end of the night settles the rest.
+  assert.equal(log.lines.filter((line) => line === SETTLING).length, 1);
+  assert.ok(log.lines.includes('[sonar] settling: the shift is over; waiting for SonarQube to pass the last batch'));
+  assert.ok(log.lines.includes('[sonar] settled: merged batches 2–4 (2 files) into main'));
+  assert.ok(log.lines.includes('[sonar] settled: merged batches 5–7 (2 files) into main'));
+  // Main caught up before d was started, not at the end of the night.
+  assert.ok(lineIndex(log, '[sonar] settled: merged batches 2–4') < lineIndex(log, '[crew] file 4/5'));
+  assert.deepEqual(
+    settleEvents(log, 'settle_ended').map(({ batches, files, outcome }) => [batches, files, outcome]),
+    [
+      [[2, 3, 4], 2, 'merged'],
+      [[5, 6, 7], 2, 'merged'],
+    ],
+  );
+  assert.deepEqual(settleEvents(log, 'settle_started').map(({ batches }) => batches), [[2, 3], [5, 6]]);
+});
+
+/**
+ * A crash mid-settle: an earlier night lit a and b; batch 1 (a) and batch 2 (b) went to the open pull request #1 and
+ * were analyzed, a with a finding; Tirion's fix of a was committed and queued, and the crash came before its push.
+ * Returns the ledger as the crash left it, and the fix's commit.
+ */
+async function crashedMidSettle(s: Setup): Promise<{ ledger: Ledger; fix: string }> {
+  await runNight({ config: config(s), stateDir: s.stateDir, log: memoryLog(), maxFiles: 2, ...fakeTime() });
+  const ledger = ledgerOf(s);
+  const [a, b] = ledger.files;
+  const head = b.commit ?? '';
+  git(s.repo, 'push', '--quiet', 'origin', `${head}:refs/heads/${WORK}`);
+  execFileSync(process.execPath, [s.gh.bin, 'pr', 'create', '--repo', GITHUB_REPO, '--base', 'main', '--head', WORK, '--title', PULL_REQUEST_TITLE, '--body', '']);
+  appendFileSync(join(s.repo, 'source/a.ts'), `${SONAR_FIX_LINE}\n`);
+  git(s.repo, 'commit', '--quiet', '-am', fixCommitMessage('source/a.ts'));
+  const checkedAt = '2026-12-19T00:30:00Z';
+  a.sonar = { status: 'issues', issues: [FINDING], fixAttempts: 1, analyzedRevision: head, checkedAt };
+  b.sonar = { status: 'clean', issues: [], analyzedRevision: head, checkedAt };
+  const analyzed = { status: 'analyzed' as const, analyzedRevision: head, pullRequest: 1, pullRequestGate: 'OK', checkedAt };
+  ledger.sonar = {
+    batches: [
+      { number: 1, sha: a.commit ?? '', paths: ['source/a.ts'], pushedAt: '2026-12-19T00:10:00Z', ...analyzed },
+      { number: 2, sha: head, paths: ['source/b.ts'], pushedAt: '2026-12-19T00:20:00Z', ...analyzed },
+    ],
+    queued: [{ path: 'source/a.js', kind: 'fix' }],
+    fixJobs: [],
+    branch: 'main',
+    workBranch: WORK,
+    pullRequest: { repo: GITHUB_REPO, number: 1, openedAt: '2026-12-19T00:10:30Z' },
+  };
+  saveLedger(s.stateDir, ledger);
+  return { ledger, fix: git(s.repo, 'rev-parse', 'HEAD') };
+}
+
+test('a crash mid-settle resumes safely: the queued fix is pushed once, right away, and main merges only what SonarQube passed', async () => {
+  const s = setup();
+  const { fix } = await crashedMidSettle(s);
+  const log = memoryLog();
+  const sonar = fakeSonar(s.repo, s.origin, { findings: { 'source/a.ts': [FINDING] } });
+
+  await runNight({ config: config(s, { settleAfterBatches: 2 }), stateDir: s.stateDir, log, push: true, sonar, ...fakeTime() });
+
+  const ledger = ledgerOf(s);
+  assert.deepEqual(batchStatuses(ledger), [
+    [1, ['source/a.ts'], 'merged'],
+    [2, ['source/b.ts'], 'merged'],
+    [3, ['source/a.ts'], 'merged'],
+    [4, ['source/c.ts'], 'merged'],
+  ]);
+  // The fix-only batch is the fix's commit, pushed before c was started; no fix was made again.
+  assert.equal(ledger.sonar?.batches[2].sha, fix);
+  assert.ok(lineIndex(log, SETTLING) >= 0);
+  assert.ok(lineIndex(log, `[sonar] pushed batch 3 (1 file, ${fix.slice(0, 7)})`) > lineIndex(log, SETTLING));
+  assert.ok(lineIndex(log, '[sonar] settled: merged batches 1–3 (2 files) into main') < lineIndex(log, '[crew] file 3/3'));
+  assert.deepEqual(lines(s.tirion.callsFile), ['source/a.js', 'source/b.js', 'source/c.js']);
+  assert.equal(existsSync(s.tirion.fixTasksFile), false);
+  assert.equal(commitSubjects(s.repo).filter((subject) => subject === fixCommitMessage('source/a.ts')).length, 1);
+  // Every merged batch was analyzed first, and main is a fast-forward to the night's head.
+  assert.ok(ledger.sonar?.batches.every((batch) => batch.analyzedRevision !== undefined));
+  assert.equal(git(s.origin, 'rev-parse', 'main'), git(s.repo, 'rev-parse', 'HEAD'));
+  assert.deepEqual(sonarStatuses(ledger).map(([, status]) => status), ['fixed', 'clean', 'clean']);
+  assert.deepEqual(settleEvents(log, 'settle_ended')[0], {
+    ...settleEvents(log, 'settle_ended')[0],
+    batches: [1, 2, 3],
+    files: 2,
+    outcome: 'merged',
+    branch: 'main',
+  });
+});
+
+test('settling needs settleAfterBatches unmerged batches and blockers the crew can clear, and never starts in the last 10 minutes', async () => {
+  type Case = { name: string; sonar?: Partial<LamplighterConfig['sonar']>; tweak?: (ledger: Ledger) => void; hours?: number; settles: boolean };
+  const cases: Case[] = [
+    { name: 'two batches behind, a fix to push', hours: 1, settles: true },
+    { name: 'settling off', sonar: { settleAfterBatches: 0 }, settles: false },
+    { name: 'not enough batches behind', sonar: { settleAfterBatches: 3 }, settles: false },
+    {
+      name: 'a file left for a human',
+      tweak: (ledger) => {
+        ledger.sonar?.queued.splice(0);
+      },
+      settles: false,
+    },
+    {
+      name: 'a refused fast-forward',
+      tweak: (ledger) => {
+        const sha = ledger.sonar?.batches[1].sha ?? '';
+        Object.assign(ledger.sonar ?? {}, { mergeRejected: { sha, at: '2026-12-19T00:31:00Z', reason: '! [rejected] main (fetch first)' } });
+      },
+      settles: false,
+    },
+    { name: 'less than 10 minutes left', hours: 9 / 60, settles: false },
+  ];
+  for (const { name, sonar: settings = {}, tweak, hours, settles } of cases) {
+    const s = setup();
+    const { ledger } = await crashedMidSettle(s);
+    tweak?.(ledger);
+    saveLedger(s.stateDir, ledger);
+    const log = memoryLog();
+    const sonar = fakeSonar(s.repo, s.origin, { findings: { 'source/a.ts': [FINDING] } });
+
+    await runNight({
+      config: config(s, { settleAfterBatches: 2, ...settings }),
+      stateDir: s.stateDir,
+      log,
+      push: true,
+      sonar,
+      hours,
+      ...fakeTime(1000),
+    });
+
+    // Either way the night goes on to light c; settling, when it happens, comes first.
+    const lit = lineIndex(log, '[crew] file 3/3');
+    assert.ok(lit >= 0, name);
+    const settling = log.lines.filter((line) => line.startsWith('[sonar] settling: main is'));
+    assert.deepEqual(settling, settles ? [SETTLING] : [], name);
+    assert.equal(settles && lineIndex(log, SETTLING) < lit, settles, name);
+  }
+});
+
+test('settling stops at its deadline, says what main waits on, and the crew goes back to lighting files', async () => {
+  const s = setup();
+  const { ledger } = await crashedMidSettle(s);
+  const frozen = ledger.sonar?.batches[1].sha ?? '';
+  const log = memoryLog();
+  // SonarQube never gets round to another analysis: its newest stays the one of batch 2.
+  const sonar = fakeSonar(s.repo, s.origin, { analysis: (pullRequest) => ({ key: String(pullRequest), date: '2026-12-19T01:00:00Z', revision: frozen }) });
+
+  await runNight({ config: config(s, { settleAfterBatches: 2, analysisTimeoutMinutes: 60 }), stateDir: s.stateDir, log, push: true, sonar, ...fakeTime() });
+
+  const stopped = lineIndex(log, '[sonar] stopped settling after');
+  assert.match(
+    log.lines[stopped],
+    /^\[sonar\] stopped settling after 3[01] min: main waits on source\/a\.ts \(1 SonarQube finding, fix committed, not analyzed again yet\)$/,
+  );
+  assert.ok(stopped < lineIndex(log, '[crew] file 3/3'));
+  const [ended] = settleEvents(log, 'settle_ended');
+  assert.equal(ended.outcome, 'deadline');
+  assert.ok(Number(ended.minutes) >= 30 && Number(ended.minutes) <= 31, String(ended.minutes));
+  assert.deepEqual(ended.batches, []);
+  assert.equal(log.lines.filter((line) => line === SETTLING).length, 1);
+  // Nothing SonarQube did not pass reached main: a's fix was never analyzed, so its finding still counts.
+  assert.equal(mainSubjects(s), 'initial');
+  assert.equal(ledgerOf(s).files[0].sonar?.status, 'issues');
+  assert.ok(lines(s.tirion.callsFile).includes('source/c.js'));
+});
+
+test('when the hours are up, the end of the night settles for up to 15 minutes more, and lights no new file', async () => {
+  const s = setup();
+  await crashedMidSettle(s);
+  const log = memoryLog();
+  const sonar = fakeSonar(s.repo, s.origin, { findings: { 'source/a.ts': [FINDING] } });
+
+  const summary = await runNight({ config: config(s, { settleAfterBatches: 2 }), stateDir: s.stateDir, log, push: true, sonar, hours: 0, ...fakeTime() });
+
+  assert.equal(summary.stopReason, 'hours up');
+  assert.equal(summary.processed, 0);
+  assert.deepEqual(lines(s.tirion.callsFile), ['source/a.js', 'source/b.js']);
+  assert.ok(log.lines.includes('[sonar] time is up: settling for up to 15 min so SonarQube can pass the last batch'));
+  assert.ok(log.lines.includes('[sonar] settled: merged batches 1–3 (2 files) into main'));
+  assert.equal(git(s.origin, 'rev-parse', 'main'), git(s.repo, 'rev-parse', 'HEAD'));
+  assert.equal(log.lines.some((line) => line.startsWith('[sonar] time is up: leaving')), false);
+});
+
+test('when the grace period runs out too, the last batch is left for SonarQube to analyze before the next shift', async () => {
+  const s = setup();
+  await crashedMidSettle(s);
+  const log = memoryLog();
+  const sonar = fakeSonar(s.repo, s.origin, { analysis: () => undefined });
+
+  await runNight({ config: config(s, { settleAfterBatches: 2 }), stateDir: s.stateDir, log, push: true, sonar, hours: 0, ...fakeTime() });
+
+  assert.ok(log.lines.includes('[sonar] time is up: settling for up to 15 min so SonarQube can pass the last batch'));
+  assert.ok(log.lines.includes('[sonar] time is up: leaving 1 batch for SonarQube to analyze before the next shift'));
+  const [ended] = settleEvents(log, 'settle_ended');
+  assert.equal(ended.outcome, 'deadline');
+  // 15 minutes, give or take the fake clock's 61 s steps.
+  assert.ok(Number(ended.minutes) >= 15 && Number(ended.minutes) <= 17, String(ended.minutes));
+  assert.equal(mainSubjects(s), 'initial');
+  assert.deepEqual(batchStatuses(ledgerOf(s)).at(-1), [3, ['source/a.ts'], 'pending']);
 });

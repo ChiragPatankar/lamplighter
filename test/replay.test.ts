@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newSky, rgb, skyAt } from '../src/dawn.ts';
-import { downtimeText, powerCutText, powerCuts, restartsText, stepText } from '../src/night-moments.ts';
+import { downtimeText, powerCutText, powerCuts, restartsText, settleTally, stepText } from '../src/night-moments.ts';
 import { CREW_STEPS } from '../src/workflow.ts';
 import { buildReport, type ReportInputs } from '../src/report.ts';
 import { cityData } from '../src/render-city3d.ts';
@@ -101,6 +101,27 @@ test("the replay's captions tell the night's moments from the log and the ledger
     ],
   );
   assert.ok(data.powerCuts[1].caption.startsWith('02:10 · Power cut (no clean shutdown in the log) — '));
+});
+
+test('settles are moments: the replay tells when the crew paused to settle, and the end of the shift counts them', () => {
+  const settled = { agent: 'sonar', event: 'settle_ended', outcome: 'merged', branch: 'master' };
+  const events = [
+    ...SAMPLE_EVENTS,
+    { at: at('01:14:00'), agent: 'sonar', event: 'settle_started', batches: [3, 4, 5], reason: 'master is 3 batches behind' },
+    { ...settled, at: at('01:20:00'), batches: [3, 4, 5, 6], files: 40, minutes: 6, startedAt: at('01:14:00') },
+    { ...settled, at: at('01:58:00'), outcome: 'deadline', batches: [], files: 0, minutes: 30, startedAt: at('01:28:00') },
+    { at: at('02:18:00'), agent: 'crew', event: 'shift_end', processed: 3, stopReason: 'hours up', counts: { lit: 2, held: 2 } },
+  ];
+
+  const captions = cityData(buildReport(sampleInputs({ events })), 60).moments.map((moment) => moment.caption);
+
+  assert.ok(captions.includes('02:20 · The crew paused to settle: 40 files reached master'), captions.join('\n'));
+  assert.ok(captions.includes('02:58 · The crew paused to settle for 30 min; master still waits'), captions.join('\n'));
+  assert.ok(captions.includes('03:18 · the shift ended (hours up): 2 lit, 2 held; 2 settles merged 40 files'), captions.join('\n'));
+  assert.deepEqual(settleTally(events), { settles: 2, files: 40 });
+  // A later shift counts only its own settles.
+  const next = { at: at('05:00:00'), agent: 'crew', event: 'shift_end', stopReason: 'all files done' };
+  assert.deepEqual(settleTally([...events, next], next), { settles: 0, files: 0 });
 });
 
 test('a clean stop after a signal is a Stop, not a power cut; the blackout plays for both, and the caption says which', () => {

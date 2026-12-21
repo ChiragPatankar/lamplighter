@@ -6,7 +6,7 @@ import { inspectFix } from './inspector.ts';
 import { parseTirionRun, runTirion, sweepStaleTirion } from './lamplighter.ts';
 import { learnFromFailure } from './lessons.ts';
 import { refreshMorningLedger } from './morning.ts';
-import { batchRange, planMerge } from './promotion.ts';
+import { batchRange, FIXABLE_BLOCKERS, type MergeBlocker, planMerge, waitsOnText } from './promotion.ts';
 import type { SonarClient, SonarIssue, SonarPullRequestAnalysis } from './sonar.ts';
 import {
   type LedgerFile,
@@ -27,6 +27,28 @@ export const FIX_PROMPT = 'Do the SonarQube fix task given on standard input.';
 export const FIX_TASK_START = 'Fix SonarQube findings in exactly one file:';
 
 const MINUTE_MS = 60_000;
+
+/** Settling between files pauses new files for at most this long. */
+export const SETTLE_MAX_MS = 30 * MINUTE_MS;
+/** Settling between files leaves the shift at least this much time, and does not start with less. */
+export const SETTLE_RESERVE_MS = 10 * MINUTE_MS;
+/** When the shift's hours are up, the end of the night may settle for this long past them (never to light files). */
+export const END_GRACE_MS = 15 * MINUTE_MS;
+
+/**
+ * How a settle ended: everything merged, blocked by what the crew cannot fix (nothing waits for analysis), at its
+ * deadline, with the provider unavailable for fixes, or with no pull request for SonarQube to analyze.
+ */
+type SettleOutcome = 'merged' | 'blocked' | 'deadline' | 'provider_unavailable' | 'no_pull_request';
+
+/**
+ * Whether settling can clear every blocker: fixes to run, fixes to push and analyses to wait for. The pull request's
+ * quality gate counts only beside findings the crew is fixing, as they are what fails it.
+ */
+function crewCanClear(blockers: readonly MergeBlocker[]): boolean {
+  const fixable = blockers.filter((blocker) => FIXABLE_BLOCKERS.has(blocker.kind));
+  return fixable.length > 0 && blockers.every((blocker) => FIXABLE_BLOCKERS.has(blocker.kind) || blocker.kind === 'gate');
+}
 
 export function fixCommitMessage(tsPath: string): string {
   return `lamplighter: fix SonarQube findings in ${tsPath}`;
@@ -119,6 +141,11 @@ export class SonarWatch {
   private pullRequestChecked = false;
   /** Why the main branch waited when last asked, so the reason is logged once per change. */
   private lastWaiting: string | undefined;
+  /**
+   * After a settle that stopped short, the number of pushed batches the next one waits for, so the crew lights files in
+   * between. Kept in memory only: after a restart the crew may settle again at once, which is safe.
+   */
+  private settleAfterBatch = 0;
 
   constructor(
     private readonly crew: Crew,
@@ -186,51 +213,150 @@ export class SonarWatch {
     });
   }
 
-  /** Between files: checks pending batches (at most once a minute), runs queued fix jobs, then merges what passed. */
-  async betweenFiles(): Promise<void> {
+  /**
+   * Between files: checks pending batches (at most once a minute), runs queued fix jobs, then merges what passed. When
+   * the main branch has fallen `settleAfterBatches` batches behind and the crew can clear every blocker, it settles
+   * (see settle) before the next file, for at most 30 minutes and never into the shift's last 10.
+   */
+  async betweenFiles(remainingMs = Infinity): Promise<void> {
     await this.safely('checking SonarQube', () => this.poll());
     await this.runFixJobs();
     await this.safely('merging', () => this.promote());
+    const behind = this.settleNeeded(remainingMs);
+    if (behind === 0) {
+      return;
+    }
+    const until = this.now() + Math.min(SETTLE_MAX_MS, remainingMs - SETTLE_RESERVE_MS);
+    const why = `${this.crew.config.sonar.branch} is ${plural(behind, 'batch', 'batches')} behind, pausing new files until SonarQube passes the fixes`;
+    const outcome = await this.settle(() => until - this.now(), why);
+    if (outcome !== 'merged') {
+      this.settleAfterBatch = this.state.batches.length + this.crew.config.sonar.settleAfterBatches;
+    }
   }
 
   /**
-   * At the end of the night: pushes what is left, then waits for SonarQube's analyses, fixing and re-pushing as
-   * findings come in, until nothing is pending or the shift's time is up. Records the quality gate last.
+   * The number of batches the main branch is behind when the crew should settle now, else 0: settling is on, that many
+   * pushed batches are not merged, SonarQube has analyzed one of them in the open pull request, every blocker is one
+   * the crew can clear, and more than the shift's last 10 minutes remain.
+   */
+  private settleNeeded(remainingMs: number): number {
+    const { settleAfterBatches } = this.crew.config.sonar;
+    const { batches, pullRequest, merging } = this.state;
+    const unmerged = batches.filter((batch) => batch.status !== 'merged');
+    const due = settleAfterBatches > 0 && unmerged.length >= settleAfterBatches && batches.length >= this.settleAfterBatch;
+    const analyzing = typeof this.github === 'string' && pullRequest !== undefined && !pullRequest.mergedAt && merging === undefined;
+    if (!due || !analyzing || remainingMs <= SETTLE_RESERVE_MS || !unmerged.some((batch) => batch.status === 'analyzed')) {
+      return 0;
+    }
+    return crewCanClear(planMerge(this.state, this.crew.ledger.files).blockers) ? unmerged.length : 0;
+  }
+
+  /**
+   * At the end of the night: pushes what is left, then settles until nothing is pending or the shift's time is up;
+   * when its hours are already up, for up to 15 minutes past them. Records the quality gate last.
    */
   async endOfNight(remainingMs: () => number): Promise<void> {
     await this.safely('pushing the last batch', async () => {
       this.collectLit();
       await this.pushBatch();
     });
-    let canFix = true;
+    const pending = this.pending().length;
+    if (this.github === null && pending > 0) {
+      this.line(`leaving ${plural(pending, 'batch', 'batches')} unanalyzed: SonarQube analyzes the work branch only in a pull request`);
+    } else if (pending > 0 || this.state.fixJobs.length > 0) {
+      await this.settleAtEnd(remainingMs);
+    }
+    // A batch SonarQube did not analyze in time may be covered by now.
+    await this.safely('checking SonarQube', () => this.poll());
+    await this.safely('merging', () => this.promote());
+    await this.recordQualityGate();
+  }
+
+  private async settleAtEnd(remainingMs: () => number): Promise<void> {
+    let deadline = remainingMs;
+    if (remainingMs() <= 0) {
+      const until = this.now() + END_GRACE_MS;
+      deadline = () => until - this.now();
+      this.line(`time is up: settling for up to ${END_GRACE_MS / MINUTE_MS} min so SonarQube can pass the last batch`);
+    }
+    const outcome = await this.settle(deadline, 'the shift is over; waiting for SonarQube to pass the last batch');
+    const pending = this.pending().length;
+    if (outcome === 'deadline' && pending > 0) {
+      this.line(`time is up: leaving ${plural(pending, 'batch', 'batches')} for SonarQube to analyze before the next shift`);
+    }
+  }
+
+  /**
+   * Settling: no new file starts while the crew runs its fix jobs, pushes the fixes at once (a batch may hold only
+   * fixes: it is HEAD, with every lit file before it), waits for SonarQube's next analysis and merges what it passed,
+   * again and again. It stops when nothing waits for analysis (the main branch merged, or waits on something the crew
+   * cannot fix), when the provider is unavailable, or at the deadline. Its state is the ledger's: batches, queued fixes
+   * and fix jobs, so a restart mid-settle carries on from them. Logged once at the start and once at the end.
+   */
+  private async settle(deadlineMs: () => number, why: string): Promise<SettleOutcome> {
+    const startedAt = this.crew.clock().toISOString();
+    const behind = this.state.batches.filter((batch) => batch.status !== 'merged').map((batch) => batch.number);
+    const mergedBefore = new Set(this.state.batches.filter((batch) => batch.status === 'merged').map((batch) => batch.number));
+    this.line(`settling: ${why}`);
+    this.crew.log.event('sonar', 'settle_started', { batches: behind, reason: why });
+    const outcome = await this.settleLoop(deadlineMs);
+    this.settleEnded(outcome, mergedBefore, startedAt);
+    return outcome;
+  }
+
+  private async settleLoop(deadlineMs: () => number): Promise<SettleOutcome> {
     for (;;) {
-      if (canFix) {
-        canFix = await this.runFixJobs();
-      }
+      const canFix = await this.runFixJobs();
       await this.safely('pushing the fixes', () => this.pushBatch());
+      if (!canFix) {
+        return 'provider_unavailable';
+      }
       const pending = this.pending().length;
       if (pending === 0) {
-        break;
+        return this.state.batches.every((batch) => batch.status === 'merged') ? 'merged' : 'blocked';
       }
       if (this.github === null) {
         this.line(`leaving ${plural(pending, 'batch', 'batches')} unanalyzed: SonarQube analyzes the work branch only in a pull request`);
-        break;
+        return 'no_pull_request';
       }
-      const left = remainingMs();
+      const left = deadlineMs();
       if (left <= 0) {
-        this.line(`time is up: leaving ${plural(pending, 'batch', 'batches')} for SonarQube to analyze before the next shift`);
-        break;
+        return 'deadline';
       }
       const wait = this.nextPollAt - this.now();
       if (wait > 0) {
         await this.options.sleep(Math.min(wait, left));
       }
       await this.safely('checking SonarQube', () => this.poll());
+      await this.safely('merging', () => this.promote());
     }
-    // A batch SonarQube did not analyze in time may be covered by now.
-    await this.safely('checking SonarQube', () => this.poll());
-    await this.safely('merging', () => this.promote());
-    await this.recordQualityGate();
+  }
+
+  /** "settled: merged batches 3–7 (40 files) into master", or why it stopped short and what the main branch waits on. */
+  private settleEnded(outcome: SettleOutcome, mergedBefore: ReadonlySet<number>, startedAt: string): void {
+    const branch = this.crew.config.sonar.branch;
+    const minutes = Math.round((this.now() - Date.parse(startedAt)) / MINUTE_MS);
+    const merged = this.state.batches.filter((batch) => batch.status === 'merged' && !mergedBefore.has(batch.number));
+    const files = new Set(merged.flatMap((batch) => batch.paths)).size;
+    const { blockers } = planMerge(this.state, this.crew.ledger.files);
+    const blocker = blockers.find((candidate) => !FIXABLE_BLOCKERS.has(candidate.kind)) ?? blockers[0];
+    const waits = blocker ? waitsOnText(blocker) : undefined;
+    if (merged.length > 0) {
+      const still = waits === undefined ? '' : `; ${branch} still waits ${waits}`;
+      this.line(`settled: merged ${batchRange(merged)} (${plural(files, 'file')}) into ${branch}${still}`);
+    } else {
+      const provider = outcome === 'provider_unavailable' ? ' (the provider is unavailable)' : '';
+      this.line(`stopped settling after ${plural(minutes, 'min', 'min')}${provider}: ${branch} waits ${waits ?? 'for SonarQube'}`);
+    }
+    this.crew.log.event('sonar', 'settle_ended', {
+      batches: merged.map((batch) => batch.number),
+      files,
+      outcome,
+      minutes,
+      startedAt,
+      branch,
+      ...(blocker ? { waitingOn: blocker.reason } : {}),
+    });
   }
 
   /** Runs `work`, logging instead of throwing: the Watch must never stop the shift. */
@@ -425,7 +551,8 @@ export class SonarWatch {
     const checkedAt = this.crew.clock().toISOString();
     for (const tsPath of batch.paths) {
       const file = this.fileFor(tsPath);
-      if (file) {
+      // A fix SonarQube did not check keeps the file's known findings: they still keep the main branch waiting.
+      if (file && file.sonar?.status !== 'issues') {
         file.sonar = { ...file.sonar, status: 'unanalyzed', issues: file.sonar?.issues ?? [], checkedAt };
       }
     }
@@ -698,7 +825,7 @@ export class SonarWatch {
     this.state.queued.push({ path: job.path, kind: 'fix' });
     this.save();
     const commit = await headSha(this.crew.exec, this.crew.config.repo);
-    this.crew.log.line('nightclerk', `committed the SonarQube fix for ${tsPath} (${commit.slice(0, 7)}); it goes out with the next batch`);
+    this.crew.log.line('nightclerk', `committed the SonarQube fix for ${tsPath} (${commit.slice(0, 7)}); it goes out with the next push`);
     this.crew.log.event('sonar', 'fix_committed', { path: job.path, commit });
     return 'committed';
   }

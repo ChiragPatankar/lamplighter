@@ -227,7 +227,7 @@ function fixOutcome({ found, fixed, open }: BatchTally): string {
   return `Tirion fixed ${fixed}, ${open} still open`;
 }
 
-function analyzedText(event: NightEvent, ledger: Ledger): string {
+function analyzedText(event: NightEvent, { ledger }: MomentContext): string {
   const number = eventNumber(event, 'batch');
   const tally = number === undefined ? undefined : batchTally(ledger, number);
   const name = `batch ${eventText(event, 'batch')}`;
@@ -251,21 +251,57 @@ function mergedText(event: NightEvent): string {
   return `SonarQube passed ${batchesText(numbers)} — merged${count} into ${eventText(event, 'branch')}`;
 }
 
-function shiftEndText(event: NightEvent): string {
+/** "The crew paused to settle: 40 files reached master", from a `settle_ended` event. */
+function settleText(event: NightEvent): string {
+  const files = eventNumber(event, 'files') ?? 0;
+  const branch = eventText(event, 'branch');
+  if (files > 0) {
+    return `The crew paused to settle: ${plural(files, 'file')} reached ${branch}`;
+  }
+  const minutes = eventNumber(event, 'minutes');
+  return `The crew paused to settle${minutes === undefined ? '' : ` for ${minutes} min`}; ${branch} still waits`;
+}
+
+/** The settles of one shift, from the log: how many ended, and the files they merged. */
+export interface SettleTally {
+  settles: number;
+  files: number;
+}
+
+/** The settles that ended in the shift `end` closed (after the shift before it ended), or in the whole log without one. */
+export function settleTally(events: readonly NightEvent[], end?: NightEvent): SettleTally {
+  const sorted = byTime(events);
+  const until = end ? Date.parse(end.at) : Infinity;
+  const ends = end ? sorted.filter((event) => event.event === 'shift_end' && Date.parse(event.at) < until) : [];
+  const since = ends.length > 0 ? Date.parse(ends[ends.length - 1].at) : -Infinity;
+  const settles = sorted.filter((event) => event.event === 'settle_ended' && Date.parse(event.at) > since && Date.parse(event.at) <= until);
+  return { settles: settles.length, files: settles.reduce((sum, event) => sum + (eventNumber(event, 'files') ?? 0), 0) };
+}
+
+function shiftEndText(event: NightEvent, { events }: MomentContext): string {
   const counts = typeof event.counts === 'object' && event.counts !== null ? (event.counts as Record<string, unknown>) : {};
   const lit = typeof counts.lit === 'number' ? counts.lit : undefined;
   const held = typeof counts.held === 'number' ? counts.held : undefined;
   const tally = lit === undefined || held === undefined ? '' : `: ${lit} lit, ${held} held`;
-  return `the shift ended (${eventText(event, 'stopReason')})${tally}`;
+  const { settles, files } = settleTally(events, event);
+  const settled = settles === 0 ? '' : `; ${plural(settles, 'settle')} merged ${plural(files, 'file')}`;
+  return `the shift ended (${eventText(event, 'stopReason')})${tally}${settled}`;
 }
 
-type Describe = (event: NightEvent, ledger: Ledger) => string;
+/** What a moment's words may draw on: the ledger, and the whole log. */
+interface MomentContext {
+  ledger: Ledger;
+  events: readonly NightEvent[];
+}
+
+type Describe = (event: NightEvent, context: MomentContext) => string;
 
 const MOMENTS: Readonly<Record<string, [MomentKind, Describe]>> = {
   plan: ['shift', (event) => `the night began: ${plural(eventNumber(event, 'fileCount') ?? 0, 'file')} planned`],
   batch_analyzed: ['sonar', analyzedText],
   batch_unanalyzed: ['sonar', (event) => `SonarQube did not analyze batch ${eventText(event, 'batch')} in time`],
   batch_merged: ['merge', mergedText],
+  settle_ended: ['sonar', settleText],
   merge_rejected: ['sonar', (event) => `git refused to fast-forward ${eventText(event, 'branch')} — it needs a human`],
   break: ['break', (event) => `provider limit on ${eventText(event, 'path')} — the crew took a ${eventText(event, 'minutes')} minute break`],
   shift_end: ['shift', shiftEndText],
@@ -303,12 +339,13 @@ function lastStop(sorted: readonly NightEvent[]): NightMoment[] {
   return [{ at: event.at, kind: 'power_cut', text: `the shift was stopped (${eventText(event, 'signal')}) and has not resumed` }];
 }
 
-/** The night's moments, oldest first: restarts, SonarQube's batches and merges, held files, breaks, start and end. */
+/** The night's moments, oldest first: restarts, SonarQube's batches, settles and merges, held files, breaks, start and end. */
 export function nightMoments(ledger: Ledger, events: readonly NightEvent[], held: readonly HeldFile[]): NightMoment[] {
   const sorted = byTime(events);
+  const context: MomentContext = { ledger, events: sorted };
   const fromLog = sorted.flatMap((event): NightMoment[] => {
     const moment = MOMENTS[event.event];
-    return moment ? [{ at: event.at, kind: moment[0], text: moment[1](event, ledger) }] : [];
+    return moment ? [{ at: event.at, kind: moment[0], text: moment[1](event, context) }] : [];
   });
   const cuts = powerCuts(sorted).map((cut): NightMoment => ({ at: cut.at, kind: 'power_cut', text: powerCutText(cut) }));
   return [...fromLog, ...cuts, ...lastStop(sorted), ...heldMoments(ledger, held)].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

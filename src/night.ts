@@ -269,7 +269,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     }
     // A file cut short by a crash keeps its work in the tree, which a fix job would reset: it goes first.
     if (watch && file.status !== 'in_progress') {
-      await watch.betweenFiles();
+      await watch.betweenFiles(remainingMs());
     }
     const result = await processFile(crew, file);
     if (result.status === 'deferred') {

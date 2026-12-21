@@ -17,6 +17,7 @@
     "workBranch": "night-shift",
     "batchSize": 8,
     "analysisTimeoutMinutes": 20,
-    "maxFixAttempts": 1
+    "maxFixAttempts": 1,
+    "settleAfterBatches": 3
   }
 }
