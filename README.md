@@ -126,7 +126,7 @@ npx tsx src/cli.ts night --max-files 3 --state-dir state/trial/state --runs-dir 
 The real night, pushing to the target repo's work branch so the SonarQube Watch can work (the main branch moves only once SonarQube passes it), with `caffeinate` keeping a Mac awake:
 
 ```sh
-caffeinate -dims npm run night -- --push --hours 7.5 --pace-seconds 35
+caffeinate -dims npm run night -- --push --hours 7.5 --pace-seconds 45
 ```
 
 - **Pull the plug.** Kill it at any point (`pkill -9 -f "src/cli.ts night"`, or close the terminal) and run the same command again. The log shows `stopped a leftover Tirion` and `resumed <file> at step <n>`; finished files are not redone.
