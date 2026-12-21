@@ -8,10 +8,10 @@ import { gatherFacts, templateBriefing } from './briefing.ts';
 import type { Crew } from './crew.ts';
 import { originUrl, toTsPath } from './git.ts';
 import { commentOnPullRequest, editPullRequestDescription, githubRepoOf, pullRequestDescription, type PullRequestRef } from './github.ts';
-import { formatNumber, plural, type ReportModel, WAITING_PREFIX } from './report.ts';
+import { findingText, formatNumber, type HeldFile, patchCommand, plural, type ReportModel, WAITING_PREFIX } from './report.ts';
 import { escapeMarkdown, markdownCode } from './render-md.ts';
 import { type MorningReportRecord, saveLedger } from './state.ts';
-import { clip, NOTHING_WENT_WRONG, type Trouble, type TroubleGroup, troubles } from './went-wrong.ts';
+import { clip, heldGroupReason, heldGroups, type HeldGroup, mainBlocker, NOTHING_WENT_WRONG, type Trouble, type TroubleGroup, troubles } from './went-wrong.ts';
 
 /** GitHub takes up to 65,536 characters in a comment; the report stays well under. */
 export const COMMENT_MAX_CHARS = 60_000;
@@ -27,12 +27,12 @@ const md = escapeMarkdown;
 const code = markdownCode;
 
 const TROUBLE_LABELS: Readonly<Record<TroubleGroup, string>> = {
-  held: 'Held',
+  waiting: 'Blocked',
   sonar: 'SonarQube',
-  waiting: 'Waiting',
-  power: 'Power cut',
-  analysis: 'Not analyzed',
+  held: 'Held',
+  power: 'Restarts',
   later: 'Not reached',
+  analysis: 'Not analyzed',
 };
 
 export interface MorningReportOptions {
@@ -87,11 +87,11 @@ function upTo(lines: readonly string[], max: number): string[] {
 }
 
 function troubleLine(trouble: Trouble): string {
-  return `- **${TROUBLE_LABELS[trouble.group]}** ${md(clip(trouble.text, LINE_MAX))}`;
+  return `- **${md(trouble.label ?? TROUBLE_LABELS[trouble.group])}:** ${md(clip(trouble.text, LINE_MAX))}`;
 }
 
 function wentWrong(model: ReportModel, offset: number, detailed: number): string[] {
-  const all = troubles(model, offset).map(troubleLine);
+  const all = troubles(model, { utcOffsetMinutes: offset }).map(troubleLine);
   if (all.length === 0) {
     return [md(NOTHING_WENT_WRONG)];
   }
@@ -100,13 +100,81 @@ function wentWrong(model: ReportModel, offset: number, detailed: number): string
   return [...all.slice(0, SHOWN_TROUBLES), ...folded];
 }
 
-function checklist(model: ReportModel, max: number): string[] {
-  const files = waitingFiles(model);
-  if (files.length === 0) {
-    return ['Nothing waits here: every lit file the Watch pushed is merged.'];
+function todo(text: string): string {
+  return `- [ ] ${text}`;
+}
+
+/** Fix what keeps the main branch waiting: each blocking file's findings, else the first reason, and the refused merge. */
+function blockerTodos(model: ReportModel): string[] {
+  const promotion = model.sonar.promotion;
+  if (!promotion) {
+    return [];
   }
-  const lines = files.map((file) => `- [${file.passed ? 'x' : ' '}] ${code(file.path)}: ${md(clip(file.reason, LINE_MAX))}`);
-  return ['Ticked: SonarQube passed the file itself, and it waits only on the rest.', '', ...upTo(lines, max)];
+  const items: string[] = [];
+  const files = promotion.blockers.filter((blocker) => blocker.path !== undefined && blocker.findings.length > 0);
+  const unblocks = files.length > 1 ? `with the other ${plural(files.length - 1, 'blocking file')}, unblocks` : 'unblocks';
+  const gain = `${unblocks} ${plural(promotion.waiting, 'file')}`;
+  for (const blocker of files) {
+    const findings = blocker.findings.length === 1 ? 'the blocking finding' : `the ${formatNumber(blocker.findings.length)} blocking findings`;
+    const what = md(clip(blocker.findings.map(findingText).join('; '), LINE_MAX));
+    items.push(todo(`Fix ${findings} in ${code(blocker.path ?? '')} (${what}): ${gain}`));
+  }
+  const main = mainBlocker(promotion.blockers);
+  if (files.length === 0 && main && promotion.waiting > 0) {
+    items.push(todo(`Clear what keeps ${md(promotion.branch)} waiting: ${md(clip(main.reason, LINE_MAX))}: ${gain}`));
+  }
+  if (promotion.rejected) {
+    items.push(todo(`Move ${md(promotion.branch)} by hand: ${md(clip(promotion.rejected, LINE_MAX))}`));
+  }
+  return items;
+}
+
+/** "../lamplighter/runs/patches/": the folder of a patch's path. */
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf('/') + 1);
+}
+
+/** Review one held group, with one patch to try and where the others are. */
+function heldTodo(model: ReportModel, group: HeldGroup): string {
+  const count = group.files.length;
+  const review = count === 1 ? `Review ${code(group.files[0].path)}, held because` : `Review the ${formatNumber(count)} files held because`;
+  const reason = md(clip(heldGroupReason(group), LINE_MAX));
+  const patched = group.files.filter((file): file is HeldFile & Required<Pick<HeldFile, 'patch'>> => file.patch !== undefined);
+  const example = patched[0];
+  if (!example) {
+    return todo(`${review} ${reason}; Tirion's attempts were not kept, so the Morning Ledger has each reason`);
+  }
+  const how = `${code(patchCommand(example.patch))} in ${code(model.repoLocation)} picks up ${code(example.path)}`;
+  if (count === 1) {
+    return todo(`${review} ${reason}; ${how}`);
+  }
+  const all = patched.length === count ? `all ${formatNumber(count)}` : `${formatNumber(patched.length)} of ${formatNumber(count)}`;
+  return todo(`${review} ${reason}; ${how}, and patches for ${all} are in ${code(folderOf(example.patch.applyPath))}`);
+}
+
+/** One unticked item per thing a human can do, most valuable first; at most `max` held groups, then "and N more". */
+function todoList(model: ReportModel, max: number): string[] {
+  const promotion = model.sonar.promotion;
+  const pullRequest = promotion?.pullRequest ? `pull request #${promotion.pullRequest.number}` : 'the pull request';
+  const merge = promotion && promotion.waiting > 0 ? [todo(`Merge or close ${md(pullRequest)} once SonarQube passes it`)] : [];
+  const held = upTo(
+    heldGroups(model).map((group) => heldTodo(model, group)),
+    max,
+  );
+  const items = [...blockerTodos(model), ...held, ...merge];
+  return items.length === 0 ? ['Nothing to do this morning: nothing is held and nothing waits.'] : items;
+}
+
+/** The waiting files' names, compact, folded away. */
+function waitingNames(model: ReportModel, max: number): string[] {
+  const files = waitingFiles(model).map((file) => code(file.path));
+  if (files.length === 0) {
+    return [];
+  }
+  const more = files.length - max;
+  const names = more > 0 ? [...files.slice(0, max), `and ${formatNumber(more)} more`] : files;
+  const noun = files.length === 1 ? 'file' : 'files';
+  return ['', `<details><summary>The ${formatNumber(files.length)} ${noun} waiting in this pull request</summary>`, '', names.join(', '), '', '</details>'];
 }
 
 function briefingQuote(model: ReportModel): string {
@@ -132,9 +200,10 @@ function compose(model: ReportModel, options: MorningReportOptions, detailed: nu
     '',
     ...wentWrong(model, offset, detailed),
     '',
-    '### Waiting in this pull request',
+    '### Your to-do list',
     '',
-    ...checklist(model, waiting),
+    ...todoList(model, waiting),
+    ...waitingNames(model, waiting),
     '',
     '<sub>The whole night is in the Morning Ledger and the Lamplighter Gazette, in Lamplighter\'s runs folder.</sub>',
     '',

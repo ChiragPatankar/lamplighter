@@ -70,7 +70,7 @@ test('the facts, their numbers check and the template tell what reached the main
     workBranch: 'night-shift',
     merged: 1,
     waiting: 1,
-    blockers: [{ reason, findings: [PROMOTION_FINDING] }],
+    blockers: [{ reason, path: 'source/internal/_isArray.ts', findings: [PROMOTION_FINDING] }],
     pullRequest: { number: 7, url: 'https://github.com/ramda/ramda/pull/7' },
     reviewCommand: 'git log origin/master..origin/night-shift',
   });

@@ -50,24 +50,57 @@ test('the headline is picked from the night’s numbers by fixed rules, so each 
   assert.equal(gazetteAngle(withNumbers(cuts, { counts: { ...model.counts, lit: 212 } })), 'power_cuts');
 });
 
-test('"What went wrong" comes first: held files by the check that stopped them, findings, waiting work, power cuts', () => {
+test('"What went wrong" comes first, and leads with what keeps master waiting, then held files grouped by check, then restarts', () => {
   const ledger = promotionLedger();
   const model = buildReport(sampleInputs({ ledger }));
   const html = renderGazette(model, { utcOffsetMinutes: 60 });
 
   const wrong = html.slice(html.indexOf('<section class="col wrong"'), html.indexOf('<section class="col lead"'));
   assert.ok(html.indexOf('<h3 id="wrong">What went wrong</h3>') < html.indexOf('<h3 id="lead">The night in brief</h3>'));
-  assert.ok(wrong.includes('<h4>Held for a human (2)</h4>'));
-  assert.ok(wrong.includes('<p class="check">the Saboteur found a difference (1)</p>'));
-  assert.ok(wrong.includes('<p class="check">test failed (1)</p><ul><li>source/adjust.js: test failed after 2 attempts (expected 2)</li></ul>'));
-  assert.ok(wrong.includes('<h4>SonarQube findings left for a human (1)</h4>'));
-  assert.ok(wrong.includes('source/internal/_isArray.ts: 1 finding left after 1 fix attempt: typescript:S1854 at line 3: Remove this useless assignment.'));
-  assert.ok(wrong.includes('1 file waits in pull request #7, not yet in master, because source/internal/_isArray.ts has 1 SonarQube finding (left for a human)'));
-  assert.ok(wrong.includes('<h4>Power cuts (1)</h4><ul><li>01:30: the shift was stopped (SIGTERM) — the crew was back 1 min later'));
+  const headings = [...wrong.matchAll(/<h4>([^<]*)<\/h4>/g)].map((match) => match[1]);
+  assert.deepEqual(headings, ['Keeping the main branch waiting', 'Held for a human', 'Power cuts and stops', 'Left for the next night']);
+  assert.ok(
+    wrong.includes(
+      '<li>master waits on source/internal/_isArray.ts: typescript:S1854 at line 3: Remove this useless assignment. — 1 file waits behind it in pull request #7</li>',
+    ),
+  );
+  // The blocking finding is not told twice under "SonarQube findings left for a human".
+  assert.equal(count(wrong, 'Remove this useless assignment.'), 1);
+  assert.ok(wrong.includes('<li><strong>1 held:</strong> the Saboteur found a difference (Counterexample: [NaN]): source/add.js</li>'));
+  assert.ok(wrong.includes('<li><strong>1 held:</strong> test failed (expected 2): source/adjust.js</li>'));
+  assert.ok(
+    wrong.includes(
+      '<li><strong>Power cut:</strong> 01:30 (SIGTERM, but the shutdown did not finish): the crew was back within 1 min, resuming source/internal/_isArray.js while the Inspector was checking it, after stopping a leftover Tirion</li>',
+    ),
+  );
   assert.ok(wrong.includes('2 files left for the next night (0 deferred, 2 not reached)'));
   assert.equal(wrong.includes(NOTHING_WENT_WRONG), false);
+  assert.equal(wrong.includes('at step'), false);
   // The lead story is the template from the facts when there is no briefing.
   assert.ok(html.includes('<p class="dropcap">The crew lit 2 of 6 files in 2.3 hours'));
+});
+
+test('a held group names at most 3 files in the Gazette, then points to the Morning Ledger; findings not blocking master are listed', () => {
+  const ledger = promotionLedger();
+  for (let index = 0; index < 7; index += 1) {
+    ledger.files.push({ path: `source/t${index}.js`, status: 'held', attempts: 2, reason: 'tests failed: 3 failing in test/invoker.js', finishedAt: at('02:00:00') });
+  }
+  ledger.files.push({
+    path: 'source/other.js',
+    status: 'lit',
+    attempts: 1,
+    sonar: { status: 'issues', issues: [{ ...FINDING, line: 9 }], fixAttempts: 1, checkedAt: at('01:30:00') },
+  });
+  const model = buildReport(sampleInputs({ ledger }));
+  const html = renderGazette(model);
+  const wrong = html.slice(html.indexOf('<section class="col wrong"'), html.indexOf('<section class="col lead"'));
+
+  assert.ok(wrong.includes('<li><strong>7 held:</strong> tests failed (3 failing in test/invoker.js): source/t0.js, source/t1.js, source/t2.js and 4 more, in the Morning Ledger</li>'));
+  assert.ok(wrong.indexOf('7 held') < wrong.indexOf('1 held'), 'the biggest group first');
+  assert.ok(wrong.indexOf('Keeping the main branch waiting') < wrong.indexOf('SonarQube findings left for a human'));
+  assert.ok(wrong.indexOf('SonarQube findings left for a human') < wrong.indexOf('Held for a human'));
+  assert.ok(wrong.includes('source/other.ts: 1 finding left after 1 fix attempt: typescript:S1854 at line 9'));
+  assert.equal(count(wrong, 'source/t'), 3);
 });
 
 test('a night where nothing went wrong says so plainly', () => {
@@ -112,13 +145,17 @@ test('the receipt adds up the night, with a model cost only when the Night Clerk
     ['SonarQube fixes', '0'],
     ['Hours worked', '2.3'],
     ['Restarts survived', '1'],
-    ['Model cost', '$0.00 (local model)'],
+    ['Model cost (local)', '$0.00'],
   ]);
   const html = renderGazette(local);
-  assert.ok(html.includes('<dt>Model cost</dt><dd>$0.00 (local model)</dd>'));
+  assert.ok(html.includes('<dt>Model cost (local)</dt><dd>$0.00</dd>'));
+  // Labels take the room their text needs; the value column only what the values need, and the leader fills the gap.
+  assert.ok(html.includes('.receipt dl{display:grid;grid-template-columns:minmax(max-content,1fr) auto;'));
+  assert.ok(html.includes('.receipt dt::after{content:"";flex:1 1 auto;'));
+  assert.equal(/\.receipt dt\{[^}]*overflow:hidden/.test(html), false);
   assert.ok(html.includes('<p class="r-total"><span>TOTAL LAMPS LIT</span><span>2</span></p>'));
   for (const model of [buildReport(sampleInputs({ events: [...SAMPLE_EVENTS, clerk('google:gemini-3.5-flash')] })), buildReport(sampleInputs())]) {
-    assert.equal(receiptLines(model).some(([label]) => label === 'Model cost'), false);
+    assert.equal(receiptLines(model).some(([label]) => label.startsWith('Model cost')), false);
     assert.equal(renderGazette(model).includes('Model cost'), false);
   }
 });
@@ -126,7 +163,7 @@ test('the receipt adds up the night, with a model cost only when the Night Clerk
 test('the Gazette is one standalone page: everything escaped, no scripts, nothing loaded from elsewhere, and it prints', () => {
   const ledger = promotionLedger();
   const evil = 'source/<img src=x onerror=alert(1)>.js';
-  ledger.files.push({ path: evil, status: 'held', attempts: 2, reason: 'test failed: <b>bold</b> & "quotes"', finishedAt: at('02:10:00') });
+  ledger.files.push({ path: evil, status: 'held', attempts: 2, reason: 'typecheck failed: <b>bold</b> & "quotes"', finishedAt: at('02:10:00') });
   const lessons = [...SAMPLE_LESSONS, { ...SAMPLE_LESSONS[0], id: 'mem_3', text: '<script>alert("x")</script>', learnedFrom: evil }];
   const html = renderGazette(buildReport(sampleInputs({ ledger, lessons })));
 
@@ -163,7 +200,7 @@ test('the Gazette is written next to the ledger, linked from it, and never names
 
   assert.equal(written?.gazette, join(runsDir, GAZETTE_HTML));
   const gazette = readFileSync(join(runsDir, GAZETTE_HTML), 'utf8');
-  assert.ok(gazette.includes('source/adjust.js: test failed after 2 attempts (Error at ramda/source/adjust.js:3)'));
+  assert.ok(gazette.includes('test failed (Error at ramda/source/adjust.js:3): source/adjust.js'));
   assert.ok(gazette.includes('Check ramda/source before you export.'));
   for (const local of [repo, work, realpathSync(work), tmpdir(), realpathSync(tmpdir()), homedir()]) {
     assert.equal(gazette.includes(local), false, `the Gazette names ${local}`);

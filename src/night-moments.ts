@@ -1,12 +1,13 @@
 /**
  * The night's moments, from the log (events.jsonl) and the ledger, with no model involved: each time the shift was
- * killed and came back (a power cut), what SonarQube found and passed, which files were held. The replay's captions and
- * blackouts, the Gazette and the pull request's morning report all tell the night from these.
+ * stopped or lost its power and came back, what SonarQube found and passed, which files were held. The replay's captions
+ * and blackouts, the Gazette and the pull request's morning report all tell the night from these.
  */
 import { toTsPath } from './git.ts';
 import type { HeldFile, NightEvent } from './report.ts';
 import type { Ledger, LedgerFile } from './state.ts';
 import { plural } from './text.ts';
+import type { CREW_STEPS } from './workflow.ts';
 
 /** An event's field as text, or "?" when it has none. */
 export function eventText(event: NightEvent, key: string): string {
@@ -20,7 +21,13 @@ export function eventNumber(event: NightEvent, key: string): number | undefined 
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/** The shift was killed (or stopped) and came back: the log's `resume`, with what came just before and after it. */
+/**
+ * How a restart began: a stop when the shift was stopped by a signal and shut down cleanly, a power cut when the
+ * process died without one (killed, no shutdown in the log, or a leftover Tirion still running).
+ */
+export type RestartKind = 'stop' | 'power_cut';
+
+/** The shift was stopped or killed and came back: the log's `resume`, with what came just before and after it. */
 export interface PowerCut {
   /**
    * When the crew stopped: the `interrupted` event when the shift was stopped by a signal, else the last event before
@@ -32,6 +39,8 @@ export interface PowerCut {
   /** From `at` to `backAt`, in ms. */
   downMs: number;
   how: 'interrupted' | 'killed';
+  /** A stop or a power cut: see RestartKind. */
+  kind: RestartKind;
   signal?: string;
   /** The file the crew picked up mid-way, and the step it picked it up at. */
   resumed?: { path: string; step: string };
@@ -67,6 +76,7 @@ function cutAt(sorted: readonly NightEvent[], index: number): PowerCut {
     backAt: resume.at,
     downMs: Math.max(0, Date.parse(resume.at) - Date.parse(at)),
     how: interrupted ? 'interrupted' : 'killed',
+    kind: 'power_cut',
     staleTirion: false,
   };
   if (interrupted && before) {
@@ -81,6 +91,8 @@ function cutAt(sorted: readonly NightEvent[], index: number): PowerCut {
       cut.resumed = { path: event.path, step };
     }
   }
+  // A leftover Tirion means the shutdown did not finish, whatever the log says came before.
+  cut.kind = interrupted && !cut.staleTirion ? 'stop' : 'power_cut';
   return cut;
 }
 
@@ -106,13 +118,54 @@ export function downtimeText(ms: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** "power cut — the crew was back within 40 s, resuming source/adjust.js at step inspect" */
-export function powerCutText(cut: PowerCut): string {
-  const stopped = cut.how === 'interrupted' ? `the shift was stopped (${cut.signal ?? 'a signal'})` : 'power cut';
-  const back = cut.how === 'interrupted' ? `back ${downtimeText(cut.downMs)} later` : `back within ${downtimeText(cut.downMs)}`;
-  const resumed = cut.resumed ? `, resuming ${cut.resumed.path} at step ${cut.resumed.step}` : '';
+/** What the crew was doing to a file at each step of its workflow, in plain words. */
+const STEP_WORDS: Readonly<Record<(typeof CREW_STEPS)[number], string>> = {
+  lamplight: 'while Tirion was migrating it',
+  inspect: 'while the Inspector was checking it',
+  sabotage: 'while the Saboteur was testing it',
+  record: 'while the Night Clerk was recording it',
+};
+
+/** A workflow step in plain words: "while the Inspector was checking it"; "at step <name>" for a step it does not know. */
+export function stepText(step: string): string {
+  return Object.hasOwn(STEP_WORDS, step) ? STEP_WORDS[step as keyof typeof STEP_WORDS] : `at step ${step}`;
+}
+
+/** "Stopped" or "Power cut". */
+export function powerCutLabel(cut: Pick<PowerCut, 'kind'>): string {
+  return cut.kind === 'stop' ? 'Stopped' : 'Power cut';
+}
+
+/** How the restart began, without its label: "SIGTERM, shut down cleanly", "no clean shutdown in the log". */
+export function powerCutCause(cut: PowerCut): string {
+  if (cut.how !== 'interrupted') {
+    return 'no clean shutdown in the log';
+  }
+  const signal = cut.signal ?? 'a signal';
+  return cut.kind === 'stop' ? `${signal}, shut down cleanly` : `${signal}, but the shutdown did not finish`;
+}
+
+/** "the crew was back within 40 s, resuming source/adjust.js while the Inspector was checking it" */
+export function powerCutDetail(cut: PowerCut): string {
+  const back = cut.kind === 'stop' ? `back ${downtimeText(cut.downMs)} later` : `back within ${downtimeText(cut.downMs)}`;
+  const resumed = cut.resumed ? `, resuming ${cut.resumed.path} ${stepText(cut.resumed.step)}` : '';
   const stale = cut.staleTirion ? ', after stopping a leftover Tirion' : '';
-  return `${stopped} — the crew was ${back}${resumed}${stale}`;
+  return `the crew was ${back}${resumed}${stale}`;
+}
+
+/** "Power cut (no clean shutdown in the log) — the crew was back within 40 s, resuming source/adjust.js while …" */
+export function powerCutText(cut: PowerCut): string {
+  return `${powerCutLabel(cut)} (${powerCutCause(cut)}) — ${powerCutDetail(cut)}`;
+}
+
+/** "3 power cuts and 2 stops", "1 stop", "no restarts". */
+export function restartsText(cuts: readonly Pick<PowerCut, 'kind'>[]): string {
+  const stops = cuts.filter((cut) => cut.kind === 'stop').length;
+  const parts = [
+    ...(cuts.length > stops ? [plural(cuts.length - stops, 'power cut')] : []),
+    ...(stops > 0 ? [plural(stops, 'stop')] : []),
+  ];
+  return parts.length === 0 ? 'no restarts' : parts.join(' and ');
 }
 
 /** "batch 3" or "batches 3–5". */

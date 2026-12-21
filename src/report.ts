@@ -141,6 +141,8 @@ export interface SonarSummary {
 export interface PromotionBlocker {
   /** e.g. "source/T.ts has 1 SonarQube finding (left for a human)" or "the pull request's quality gate is ERROR". */
   reason: string;
+  /** The .ts path of the file that blocks, when it is a file. */
+  path?: string;
   findings: SonarFinding[];
 }
 
@@ -415,7 +417,7 @@ export function reportPromotion(ledger: Ledger): ReportPromotion | undefined {
     workBranch: state.workBranch,
     merged: merged.length,
     waiting: waiting.size,
-    blockers: waiting.size === 0 ? [] : reasons.map(({ reason, path }) => ({ reason, findings: issuesOf(ledger, path) })),
+    blockers: waiting.size === 0 ? [] : reasons.map(({ reason, path }) => ({ reason, ...(path === undefined ? {} : { path }), findings: issuesOf(ledger, path) })),
     ...(pullRequest ? { pullRequest: { number: pullRequest.number, url: pullRequestUrl(pullRequest.repo, pullRequest.number) } } : {}),
     reviewCommand: `git log origin/${branch}..origin/${state.workBranch}`,
     ...(rejected ? { rejected: `git refused to fast-forward ${branch} to ${rejected.sha.slice(0, 7)}: ${firstLine(rejected.reason)}` } : {}),

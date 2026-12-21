@@ -15,10 +15,10 @@ import {
   tallyLine,
   waitingFiles,
 } from '../src/morning-post.ts';
-import { buildReport, type ReportModel } from '../src/report.ts';
+import { buildReport, type HeldPatch, type NightEvent, type ReportModel } from '../src/report.ts';
 import { type Ledger, loadLedger } from '../src/state.ts';
 import { type FakeGhOptions, fakeGh, fakeGhState, GITHUB_REPO, gitRepo, tempDir, testConfig, testCrew, withGithubOrigin } from './helpers.ts';
-import { at, promotionLedger, sampleInputs } from './report-fixtures.ts';
+import { at, promotionLedger, SAMPLE_EVENTS, sampleInputs } from './report-fixtures.ts';
 
 function promotionModel(ledger: Ledger = promotionLedger()): ReportModel {
   return buildReport(sampleInputs({ ledger, briefing: { runId: 'night-1', text: 'The crew lit 2 of 6 files.', source: 'agent', writtenAt: at('03:00:00') } }));
@@ -36,14 +36,77 @@ test('the comment says good morning, quotes the briefing, tallies the night and 
   assert.equal(mergeLine(model), 'Merged into master: 1 file · Waiting in this pull request: 1 file');
   assert.ok(comment.includes('**Merged into master: 1 file · Waiting in this pull request: 1 file**'));
   assert.ok(comment.includes('### What went wrong'));
-  assert.ok(comment.includes('- **Held** source/add.js: the Saboteur found a difference after 2 attempts (Counterexample: \\[NaN\\])'));
-  assert.ok(comment.includes('- **SonarQube** source/internal/\\_isArray.ts: 1 finding left after 1 fix attempt'));
-  assert.ok(comment.includes('- **Power cut** 00:30: the shift was stopped (SIGTERM) — the crew was back 1 min later'));
-  assert.equal(comment.includes('<details>'), false, 'nothing to fold with fewer than 10 items');
+  const wrong = comment.slice(comment.indexOf('### What went wrong'), comment.indexOf('### Your to-do list')).split('\n').filter((line) => line.startsWith('- '));
+  assert.deepEqual(wrong, [
+    '- **Blocked:** master waits on source/internal/\\_isArray.ts: typescript:S1854 at line 3: Remove this useless assignment. — 1 file waits behind it in pull request \\#7',
+    '- **1 held:** the Saboteur found a difference (Counterexample: \\[NaN\\]): source/add.js',
+    '- **1 held:** test failed (expected 2): source/adjust.js',
+    '- **Power cut:** 00:30 (SIGTERM, but the shutdown did not finish): the crew was back within 1 min, resuming source/internal/\\_isArray.js while the Inspector was checking it, after stopping a leftover Tirion',
+    '- **Not reached:** 2 files left for the next night (0 deferred, 2 not reached)',
+  ]);
   assert.deepEqual(waitingFiles(model), [
     { path: 'source/internal/_isArray.ts', reason: 'source/internal/_isArray.ts has 1 SonarQube finding (left for a human)', passed: false },
   ]);
-  assert.ok(comment.includes('- [ ] `source/internal/_isArray.ts`: source/internal/\\_isArray.ts has 1 SonarQube finding (left for a human)'));
+  const todo = comment.slice(comment.indexOf('### Your to-do list')).split('\n').filter((line) => line.startsWith('- '));
+  assert.deepEqual(todo, [
+    '- [ ] Fix the blocking finding in `source/internal/_isArray.ts` (typescript:S1854 at line 3: Remove this useless assignment.): unblocks 1 file',
+    "- [ ] Review `source/add.js`, held because the Saboteur found a difference (Counterexample: \\[NaN\\]); Tirion's attempts were not kept, so the Morning Ledger has each reason",
+    "- [ ] Review `source/adjust.js`, held because test failed (expected 2); Tirion's attempts were not kept, so the Morning Ledger has each reason",
+    '- [ ] Merge or close pull request \\#7 once SonarQube passes it',
+  ]);
+  assert.ok(comment.includes('<details><summary>The 1 file waiting in this pull request</summary>\n\n`source/internal/_isArray.ts`\n\n</details>'));
+  assert.equal(comment.includes('Waiting in this pull request\n'), false);
+  assert.equal(comment.includes('at step'), false);
+});
+
+test('a stop is "Stopped", a power cut "Power cut"; held files are one line per check, and the to-do list points at the patches', () => {
+  const ledger = promotionLedger();
+  const patches: Record<string, HeldPatch> = {};
+  for (let index = 0; index < 7; index += 1) {
+    const path = `source/t${index}.js`;
+    ledger.files.push({ path, status: 'held', attempts: 2, reason: 'tests failed: 3 failing in test/invoker.js', finishedAt: at('02:00:00') });
+    const name = `source__t${index}.js.patch`;
+    patches[path] = { file: name, href: `patches/${name}`, applyPath: `../lamplighter/runs/patches/${name}`, diff: 'diff' };
+  }
+  const events = [
+    ...SAMPLE_EVENTS,
+    { at: at('02:30:00'), agent: 'crew', event: 'interrupted', signal: 'SIGINT' },
+    { at: at('02:30:31'), agent: 'crew', event: 'resume', resumedCount: 2 },
+    { at: at('02:30:33'), agent: 'crew', event: 'resume_file', path: 'source/length.js', completed: ['input', 'lamplight'], next: ['inspect'] },
+  ];
+  const model = buildReport(sampleInputs({ ledger, events, patches }));
+  const comment = morningComment(model, { utcOffsetMinutes: 0 });
+  const lines = comment.split('\n');
+
+  const heldLines = lines.filter((line) => line.includes(' held:**'));
+  assert.equal(heldLines[0], '- **7 held:** tests failed (3 failing in test/invoker.js): source/t0.js, source/t1.js, source/t2.js, source/t3.js, source/t4.js and 2 more');
+  assert.equal(heldLines.length, 3, 'one line per check, not one per file');
+  assert.ok(lines.indexOf(heldLines[0]) > lines.findIndex((line) => line.startsWith('- **Blocked:**')));
+  assert.ok(lines.includes('- **Stopped:** 02:30 (SIGINT, shut down cleanly): the crew was back 31 s later, resuming source/length.js while the Inspector was checking it'));
+  assert.ok(lines.some((line) => line.startsWith('- **Power cut:** 00:30')));
+  assert.equal(/power cut[^\n]*power cut/i.test(comment), false);
+  assert.ok(
+    lines.includes(
+      '- [ ] Review the 7 files held because tests failed (3 failing in test/invoker.js); `git apply ../lamplighter/runs/patches/source__t0.js.patch` in `../ramda` picks up `source/t0.js`, and patches for all 7 are in `../lamplighter/runs/patches/`',
+    ),
+  );
+  const todo = lines.filter((line) => line.startsWith('- [ ] '));
+  assert.ok(todo[0].startsWith('- [ ] Fix the blocking finding'));
+  assert.ok(todo[1].startsWith('- [ ] Review the 7 files held'));
+  assert.ok(todo.at(-1)?.startsWith('- [ ] Merge or close pull request'));
+});
+
+test('restarts are listed one by one up to 5, then "N more restarts"', () => {
+  const events: NightEvent[] = [...SAMPLE_EVENTS];
+  for (let index = 0; index < 8; index += 1) {
+    const minute = String(10 + index).padStart(2, '0');
+    events.push({ at: at(`02:${minute}:00`), agent: 'lamplighter', event: 'lamplight', path: 'source/x.js', outcome: 'done', tokens: 1 });
+    events.push({ at: at(`02:${minute}:30`), agent: 'crew', event: 'resume', resumedCount: index + 2, counts: { lit: 1, held: 0 } });
+  }
+  const comment = morningComment(buildReport(sampleInputs({ ledger: promotionLedger(), events })));
+  const restarts = comment.split('\n').filter((line) => line.startsWith('- **Power cut:**') || line.startsWith('- **Stopped:**'));
+  assert.equal(restarts.length, 5);
+  assert.ok(comment.includes('- **Restarts:** 4 more restarts'));
 });
 
 test('the description gets a "Last night" section with the same tally, replaced on a later night, not added twice', () => {
@@ -64,9 +127,14 @@ test('the description gets a "Last night" section with the same tally, replaced 
 });
 
 test('a long night stays under 60,000 characters: the rest of what went wrong is folded and cut with "and N more"', () => {
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
   const ledger = promotionLedger();
   for (let index = 0; index < 3000; index += 1) {
-    ledger.files.push({ path: `source/f${index}.js`, status: 'held', attempts: 2, reason: `typecheck failed: ${'TS2322 '.repeat(40)}`, finishedAt: at('02:00:00') });
+    // 300 checks, 10 files each.
+    const check = `${letters[index % 26]}${letters[Math.floor(index / 26) % 12]}check`;
+    ledger.files.push({ path: `source/f${index}.js`, status: 'held', attempts: 2, reason: `${check} failed: ${'TS2322 '.repeat(40)}`, finishedAt: at('02:00:00') });
+    ledger.files.push({ path: `source/w${index}.js`, status: 'lit', attempts: 1, sonar: { status: 'clean', issues: [], checkedAt: at('01:30:00') } });
+    ledger.sonar?.batches[1].paths.push(`source/w${index}.ts`);
   }
   const model = promotionModel(ledger);
   const comment = morningComment(model);
@@ -74,9 +142,21 @@ test('a long night stays under 60,000 characters: the rest of what went wrong is
   assert.ok(comment.length <= COMMENT_MAX_CHARS, `${comment.length} characters`);
   const shown = comment.slice(comment.indexOf('### What went wrong'), comment.indexOf('<details>'));
   assert.equal(shown.split('\n- **').length - 1, SHOWN_TROUBLES);
-  assert.match(comment, /<details><summary>2,996 more<\/summary>/);
+  assert.match(comment, /<details><summary>[\d,]+ more<\/summary>/);
   assert.match(comment, /\n- and [\d,]+ more\n/);
-  assert.ok(comment.includes('### Waiting in this pull request'));
+  // One line per check that held files, not one per file.
+  const held = comment.split('\n').filter((line) => / held:\*\* /.test(line));
+  assert.ok(held.length > 0 && held.every((line) => line.startsWith('- **9 held:**') || line.startsWith('- **10 held:**')), held[0]);
+  assert.ok(comment.includes('### Your to-do list'));
+  assert.match(comment, /<summary>The 3,001 files waiting in this pull request<\/summary>\n\n`[^\n]* and [\d,]+ more\n/);
+  assert.ok(comment.includes('- [ ] Merge or close pull request \\#7 once SonarQube passes it'));
+
+  // Many files with one check are one line, not one each.
+  const one = promotionLedger();
+  for (let index = 0; index < 3000; index += 1) {
+    one.files.push({ path: `source/f${index}.js`, status: 'held', attempts: 2, reason: 'typecheck failed: TS2322', finishedAt: at('02:00:00') });
+  }
+  assert.ok(morningComment(promotionModel(one)).includes('- **3,000 held:** typecheck failed (TS2322): source/f0.js, source/f1.js'));
 
   const tiny = morningComment(model, { maxChars: 2_000 });
   assert.ok(tiny.length <= 2_000);

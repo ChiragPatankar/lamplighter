@@ -4,7 +4,7 @@
  * Every number comes from the report model; what went wrong comes first.
  */
 import { gatherFacts, templateBriefing } from './briefing.ts';
-import { heldReason } from './night-moments.ts';
+import { heldReason, restartsText } from './night-moments.ts';
 import {
   briefingSourceText,
   formatClock,
@@ -17,6 +17,10 @@ import {
 } from './report.ts';
 import { escapeHtml } from './render-html.ts';
 import { NOTHING_WENT_WRONG, type Trouble, TROUBLE_GROUPS, troubles } from './went-wrong.ts';
+
+/** Files a held group names in the Gazette before "and N more, in the Morning Ledger". */
+const NAMES_PER_HELD_GROUP = 3;
+const LEDGER = 'the Morning Ledger';
 
 const esc = escapeHtml;
 
@@ -117,7 +121,7 @@ export function gazetteHeadline(model: ReportModel): string {
     case 'dark':
       return `THE LAMPS STAYED DARK ON ${street}`;
     case 'power_cuts':
-      return `${lit} ${lamps} LIT ON ${street} THROUGH ${formatNumber(facts.cuts)} POWER CUTS`;
+      return `${lit} ${lamps} LIT ON ${street} THROUGH ${restartsText(model.powerCuts).toUpperCase()}`;
     case 'sonar':
       return `SONARQUBE FINDS ${formatNumber(facts.found)} FAULTS ON ${street}; TIRION MENDS ${formatNumber(facts.fixed)}`;
     case 'held':
@@ -139,7 +143,7 @@ export function gazetteDeck(model: ReportModel): string {
     `${plural(facts.held, 'file')} held for a human`,
   ];
   if (facts.cuts > 0) {
-    parts.push(`the crew came back from ${plural(facts.cuts, 'power cut')}`);
+    parts.push(`the crew came back from ${restartsText(model.powerCuts)}`);
   }
   const promotion = model.sonar.promotion;
   if (promotion) {
@@ -197,7 +201,7 @@ export function receiptLines(model: ReportModel): Array<[label: string, value: s
     ['Restarts survived', formatNumber(model.restarts)],
   ];
   if (model.clerkModel?.startsWith('ollama:')) {
-    lines.push(['Model cost', '$0.00 (local model)']);
+    lines.push(['Model cost (local)', '$0.00']);
   }
   return lines;
 }
@@ -226,39 +230,30 @@ function capped<T>(items: readonly T[], max: number): { shown: readonly T[]; mor
   return { shown: items.slice(0, max), more: Math.max(0, items.length - max) };
 }
 
-function moreLine(more: number, where = 'the Morning Ledger'): string {
+function moreLine(more: number, where = LEDGER): string {
   return more === 0 ? '' : `<p class="more">and ${formatNumber(more)} more, in ${esc(where)}</p>`;
 }
 
-function list(items: readonly string[], max = MAX_PER_GROUP): string {
-  const { shown, more } = capped(items, max);
-  const rows = shown.map((item) => `<li>${esc(item)}</li>`).join('');
-  return `<ul>${rows}</ul>${moreLine(more)}`;
+function troubleItem(trouble: Trouble): string {
+  const label = trouble.label === undefined ? '' : `<strong>${esc(trouble.label)}:</strong> `;
+  return `<li>${label}${esc(trouble.text)}</li>`;
 }
 
-/** Held files under a line per check that stopped them. */
-function heldByCheck(items: readonly Trouble[]): string {
-  const checks = [...new Set(items.map((item) => item.check ?? 'inspection'))];
-  return checks
-    .map((check) => {
-      const group = items.filter((item) => (item.check ?? 'inspection') === check);
-      return `<p class="check">${esc(heldReason(check))} (${formatNumber(group.length)})</p>${list(group.map((item) => item.text))}`;
-    })
-    .join('');
+/** A group's lines; the restarts are already cut down to a few and "and N more". */
+function troubleList(group: string, items: readonly Trouble[]): string {
+  const { shown, more } = capped(items, group === 'power' ? items.length : MAX_PER_GROUP);
+  return `<ul>${shown.map(troubleItem).join('')}</ul>${moreLine(more)}`;
 }
 
+/** The same list, order and grouping as the pull request's comment, with fewer names per held group. */
 function wrongColumn(model: ReportModel, utcOffsetMinutes: number): string {
-  const all = troubles(model, utcOffsetMinutes);
+  const all = troubles(model, { utcOffsetMinutes, names: NAMES_PER_HELD_GROUP, where: LEDGER });
   const body =
     all.length === 0
       ? `<p class="calm">${esc(NOTHING_WENT_WRONG)}</p>`
       : TROUBLE_GROUPS.map(([group, heading]) => {
           const items = all.filter((item) => item.group === group);
-          if (items.length === 0) {
-            return '';
-          }
-          const inner = group === 'held' ? heldByCheck(items) : list(items.map((item) => item.text));
-          return `<h4>${esc(heading)} (${formatNumber(items.length)})</h4>${inner}`;
+          return items.length === 0 ? '' : `<h4>${esc(heading)}</h4>${troubleList(group, items)}`;
         }).join('');
   return `<section class="col wrong" aria-labelledby="wrong"><p class="kicker">First, the bad news</p><h3 id="wrong">What went wrong</h3>${body}</section>`;
 }
@@ -380,7 +375,6 @@ h4{margin:10px 0 3px;font:700 15px/1.25 Georgia,serif}
 .wrong h3{color:var(--red);border-bottom:2px solid var(--red)}
 ul,ol{margin:0 0 6px;padding-left:18px}
 li{margin:2px 0;overflow-wrap:anywhere}
-.check{margin:6px 0 1px;font-weight:700;font-variant:small-caps;letter-spacing:.03em}
 .more{margin:0 0 6px;font-size:13px;font-style:italic;color:var(--faded)}
 .calm{font-style:italic}
 .lead p{text-align:justify;hyphens:auto}
@@ -409,10 +403,10 @@ q{font-style:italic}
 .receipt p{margin:0}
 .r-head{text-align:center;font-weight:700}
 .receipt .r-meta{text-align:center;font-size:11px;color:#555;margin:2px 0 6px;overflow-wrap:anywhere}
-.receipt dl{display:grid;grid-template-columns:1fr auto;margin:0;padding:4px 0;border-top:1px dashed #888;border-bottom:1px dashed #888}
-.receipt dt{overflow:hidden;white-space:nowrap}
-.receipt dt::after{content:" ........................................"}
-.receipt dd{margin:0;padding-left:4px;text-align:right}
+.receipt dl{display:grid;grid-template-columns:minmax(max-content,1fr) auto;margin:0;padding:4px 0;border-top:1px dashed #888;border-bottom:1px dashed #888}
+.receipt dt{display:flex;align-items:baseline;white-space:nowrap}
+.receipt dt::after{content:"";flex:1 1 auto;min-width:10px;margin:0 2px 0 4px;border-bottom:2px dotted #777}
+.receipt dd{margin:0;padding-left:2px;text-align:right;white-space:nowrap}
 .receipt .r-total{display:flex;justify-content:space-between;font-weight:700;margin:6px 0 2px}
 .r-foot{text-align:center;font-size:11px}
 .classified-head{margin:0 0 6px;text-align:center;font-weight:700;letter-spacing:.2em;text-transform:uppercase}

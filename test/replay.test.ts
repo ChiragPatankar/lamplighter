@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newSky, rgb, skyAt } from '../src/dawn.ts';
-import { downtimeText } from '../src/night-moments.ts';
+import { downtimeText, powerCutText, powerCuts, restartsText, stepText } from '../src/night-moments.ts';
+import { CREW_STEPS } from '../src/workflow.ts';
 import { buildReport, type ReportInputs } from '../src/report.ts';
 import { cityData } from '../src/render-city3d.ts';
 import { renderHtml } from '../src/render-html.ts';
@@ -40,7 +41,7 @@ function storyInputs(): ReportInputs {
   return sampleInputs({ ledger, events });
 }
 
-test('every restart in the log is a power cut, at the real times the crew stopped and came back', () => {
+test('every restart in the log is a stop or a power cut, at the real times the crew stopped and came back', () => {
   const model = buildReport(storyInputs());
 
   assert.deepEqual(model.powerCuts, [
@@ -49,12 +50,22 @@ test('every restart in the log is a power cut, at the real times the crew stoppe
       backAt: at('00:31:00'),
       downMs: 60_000,
       how: 'interrupted',
+      // Stopped by a signal, but a leftover Tirion was still running: the shutdown did not finish, so a power cut.
+      kind: 'power_cut',
       signal: 'SIGTERM',
       staleTirion: true,
       resumed: { path: 'source/internal/_isArray.js', step: 'inspect' },
     },
     // Killed without a word: the cut is the last sign of life before the restart.
-    { at: at('01:10:00'), backAt: at('01:11:00'), downMs: 60_000, how: 'killed', staleTirion: false, resumed: { path: 'source/add.js', step: 'lamplight' } },
+    {
+      at: at('01:10:00'),
+      backAt: at('01:11:00'),
+      downMs: 60_000,
+      how: 'killed',
+      kind: 'power_cut',
+      staleTirion: false,
+      resumed: { path: 'source/add.js', step: 'lamplight' },
+    },
   ]);
   assert.deepEqual([downtimeText(40_000), downtimeText(60_000), downtimeText(12 * 60_000), downtimeText(125 * 60_000)], ['40 s', '1 min', '12 min', '2 h 5 min']);
 });
@@ -66,11 +77,14 @@ test("the replay's captions tell the night's moments from the log and the ledger
     data.moments.map((moment) => [moment.kind, moment.caption]),
     [
       ['shift', '01:00 · the night began: 6 files planned'],
-      ['power_cut', '01:30 · the shift was stopped (SIGTERM) — the crew was back 1 min later, resuming source/internal/_isArray.js at step inspect, after stopping a leftover Tirion'],
+      [
+        'power_cut',
+        '01:30 · Power cut (SIGTERM, but the shutdown did not finish) — the crew was back within 1 min, resuming source/internal/_isArray.js while the Inspector was checking it, after stopping a leftover Tirion',
+      ],
       ['sonar', '01:39 · SonarQube found 2 issues in batch 1 — Tirion fixed both'],
       ['merge', '01:41 · SonarQube passed batch 1 — merged 1 file into master'],
       ['break', '02:05 · provider limit on source/add.js — the crew took a 10 minute break'],
-      ['power_cut', '02:10 · power cut — the crew was back within 1 min, resuming source/add.js at step lamplight'],
+      ['power_cut', '02:10 · Power cut (no clean shutdown in the log) — the crew was back within 1 min, resuming source/add.js while Tirion was migrating it'],
       ['sonar', '02:30 · SonarQube found 1 issue in batch 2 — still open'],
       ['held', '02:40 · source/add.js held after 2 attempts: the Saboteur found a difference'],
       ['held', '02:50 · source/adjust.js held after 2 attempts: test failed'],
@@ -86,7 +100,49 @@ test("the replay's captions tell the night's moments from the log and the ledger
       [70 * 60_000, 71 * 60_000],
     ],
   );
-  assert.ok(data.powerCuts[1].caption.startsWith('02:10 · power cut — '));
+  assert.ok(data.powerCuts[1].caption.startsWith('02:10 · Power cut (no clean shutdown in the log) — '));
+});
+
+test('a clean stop after a signal is a Stop, not a power cut; the blackout plays for both, and the caption says which', () => {
+  const events = [
+    { at: at('00:30:00'), agent: 'crew', event: 'interrupted', signal: 'SIGINT' },
+    { at: at('00:30:40'), agent: 'crew', event: 'resume', resumedCount: 1 },
+    { at: at('00:30:45'), agent: 'crew', event: 'resume_file', path: 'source/call.js', completed: ['input'], next: ['lamplight'] },
+    { at: at('01:00:00'), agent: 'lamplighter', event: 'lamplight', path: 'source/call.js', outcome: 'done' },
+    { at: at('01:05:00'), agent: 'crew', event: 'resume', resumedCount: 2 },
+    { at: at('01:05:03'), agent: 'crew', event: 'resume_file', path: 'source/x.js', completed: ['input', 'lamplight', 'inspect'], next: ['sabotage'] },
+  ];
+  const cuts = powerCuts(events);
+
+  assert.deepEqual(
+    cuts.map((cut) => cut.kind),
+    ['stop', 'power_cut'],
+  );
+  assert.equal(powerCutText(cuts[0]), 'Stopped (SIGINT, shut down cleanly) — the crew was back 40 s later, resuming source/call.js while Tirion was migrating it');
+  assert.equal(
+    powerCutText(cuts[1]),
+    'Power cut (no clean shutdown in the log) — the crew was back within 5 min, resuming source/x.js while the Saboteur was testing it',
+  );
+  for (const cut of cuts) {
+    assert.equal(powerCutText(cut).toLowerCase().includes('power cut — power cut'), false);
+    assert.equal(powerCutText(cut).includes('at step'), false);
+  }
+  assert.equal(restartsText(cuts), '1 power cut and 1 stop');
+  assert.equal(restartsText([]), 'no restarts');
+
+  const data = cityData(buildReport(sampleInputs({ events })), 0);
+  assert.equal(data.powerCuts.length, 2, 'a blackout for each');
+  assert.ok(data.powerCuts[0].caption.startsWith('00:30 · Stopped (SIGINT, shut down cleanly)'));
+  assert.ok(data.powerCuts[1].caption.startsWith('01:00 · Power cut (no clean shutdown in the log)'));
+});
+
+test("every step of the crew's workflow is told in plain words; an unknown one keeps its name", () => {
+  assert.deepEqual(
+    CREW_STEPS.map(stepText),
+    ['while Tirion was migrating it', 'while the Inspector was checking it', 'while the Saboteur was testing it', 'while the Night Clerk was recording it'],
+  );
+  assert.equal(stepText('final'), 'at step final');
+  assert.equal(stepText('toString'), 'at step toString');
 });
 
 test('each power cut is a blackout of about 1.5 s of replay time at its moment, and the replay stays 20 to 30 s long', () => {
@@ -166,7 +222,7 @@ test('the scrubber has a red tick at each power cut and a green one at each merg
     ticks.map(([kind]) => kind),
     ['cut', 'cut', 'merge'],
   );
-  assert.ok(ticks[1][1].startsWith('01:10 · power cut — the crew was back within 1 min'));
+  assert.ok(ticks[1][1].startsWith('01:10 · Power cut (no clean shutdown in the log) — the crew was back within 1 min'));
   assert.ok(ticks[2][1].startsWith('00:41 · SonarQube passed batch 1'));
   assert.ok(html.includes('<p id="caption" class="caption" aria-live="polite" hidden></p>'));
   assert.ok(html.includes('<button type="button" id="replay-night" class="pill-button">\u25b6 Replay the night</button>'));
