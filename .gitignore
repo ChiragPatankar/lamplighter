@@ -162,3 +162,5 @@ vite.config.ts.timestamp-*
 state/
 *.tmp
 !runs/night-shift.log
+# The 3D Morning Ledger bundles three.js; rebuild it with `npx tsx src/cli.ts ledger`
+runs/morning-ledger.html
