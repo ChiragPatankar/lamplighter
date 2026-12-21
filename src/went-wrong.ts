@@ -72,13 +72,19 @@ export function heldGroups(model: ReportModel): HeldGroup[] {
     .sort((a, b) => b.files.length - a.files.length || a.check.localeCompare(b.check));
 }
 
-/** "tests failed (3 failing in test/invoker.js)": the detail shared by the group, or its most common one. */
+/**
+ * "tests failed (3 failing in test/invoker.js)": the detail shared by the group, or its most common one; just the
+ * check's reason when the group has no files.
+ */
 export function heldGroupReason(group: HeldGroup): string {
+  if (group.files.length === 0) {
+    return heldReason(group.check);
+  }
   const counts = new Map<string, number>();
   for (const file of group.files) {
     counts.set(file.detail, (counts.get(file.detail) ?? 0) + 1);
   }
-  const [detail, count] = [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best));
+  const [detail, count] = [...counts].reduce<[string, number]>((best, entry) => (entry[1] > best[1] ? entry : best), ['', 0]);
   const shared = count === group.files.length ? detail : `e.g. ${detail}`;
   return `${heldReason(group.check)} (${shared})`;
 }
