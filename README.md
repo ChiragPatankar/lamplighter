@@ -122,6 +122,11 @@ Settings live in the `sonar` section of `lamplighter.config.json`:
 
 `branch` is the main branch, where merges go; `workBranch` must be another plain branch name (letters, digits, `.`, `_`, `/`, `-`; no `..`, not starting with `-`). The project is public, so no token is needed; when `SONAR_TOKEN` is set (for example in `.env`), it is sent as a bearer token and never logged. The Morning Ledger shows a "SonarQube clean" tile, "Merged into master: N files · Waiting in the pull request: M files" with a link to the pull request, why anything waits (and `git log origin/<branch>..origin/<workBranch>` to review it) under "Needs a human", the findings fixed overnight by rule, the quality gate, and each file's SonarQube status; the 3D city's window card says whether a lit file is merged or waits, and why.
 
+## Team
+
+- **Chirag Patankar** ([@ChiragPatankar](https://github.com/ChiragPatankar))
+- **Preksha Dewoolkar**
+
 ## Built with
 
 - **[Tirion](https://www.tirioncode.com/)** (Sonar): the main build tool, and the agent that migrates each file at night
