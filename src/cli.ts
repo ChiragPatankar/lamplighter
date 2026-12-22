@@ -12,6 +12,7 @@ import { askTirionCostReport, writeMorningLedger } from './morning.ts';
 import { runNight } from './night.ts';
 import { resolveInside } from './paths.ts';
 import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
+import { describeTraceCheck, runTraceCheck } from './trace-check.ts';
 import { defaultTraceFile } from './traces.ts';
 
 const USAGE = `Usage:
@@ -19,7 +20,8 @@ const USAGE = `Usage:
                        [--model M] [--effort E] [--push] [--no-saboteur] [--no-sonar]
                        [--state-dir state] [--runs-dir runs]
   tsx src/cli.ts status [--state-dir state]
-  tsx src/cli.ts ledger [--state-dir state] [--runs-dir runs]`;
+  tsx src/cli.ts ledger [--state-dir state] [--runs-dir runs]
+  tsx src/cli.ts trace-check     (sends one tiny traced workflow to a local Future AGI stand-in)`;
 
 const OPTIONS = {
   config: { type: 'string', default: DEFAULT_CONFIG_FILE },
@@ -189,9 +191,14 @@ async function ledger(stateDir: string, runsDir: string, configPath: string): Pr
 }
 
 async function main(): Promise<void> {
-  loadEnv({ quiet: true });
   const { values, positionals } = parse();
   const [command] = positionals;
+  if (command === 'trace-check') {
+    // Stand-in keys and a local receiver only: the .env's keys are not read, and nothing goes to Future AGI.
+    console.log(describeTraceCheck(await runTraceCheck()));
+    return;
+  }
+  loadEnv({ quiet: true });
   if (command === 'night') {
     await night(values);
   } else if (command === 'status') {

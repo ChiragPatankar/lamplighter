@@ -88,6 +88,8 @@ Before the tree is reset after a file's last failed attempt, the Night Clerk sav
 
 The night command sets `OMEGA_TRACE_FILE` to `state/omega-trace.json` unless it is already set, so Omega's runtime records every workflow step, checkpoint, tool call and Night Clerk agent run there. With both `FI_API_KEY` and `FI_SECRET_KEY` set (for example in `.env`), Omega also sends the traces to Future AGI. The dashboard shows how many trace events and workflow checkpoints were recorded, and whether Future AGI tracing was on; the keys are never printed, and Tirion's sandbox gets only the user identity variables, never these keys.
 
+**Status.** Future AGI tracing goes through Omega's built-in exporter: put `FI_API_KEY` and `FI_SECRET_KEY` (and optionally `FI_PROJECT_NAME`) in `.env` and the night's traces go to Future AGI. During the hackathon, Future AGI's sign-up was on an early-access waitlist, so the first real run had no keys and its traces were recorded only locally, in `runs/omega-trace.json`. The export path is tested end to end against a local stand-in for Future AGI's endpoint (`test/futureagi-export.test.ts`), and `npx tsx src/cli.ts trace-check` shows it by hand: it uses stand-in keys, never reads `.env`, and sends nothing beyond 127.0.0.1.
+
 The night log (`runs/night-shift.log`) and `runs/events.jsonl` are meant to be published: they name the target repo by its GitHub name (e.g. `ChiragPatankar/ramda`) and never by an absolute local path.
 
 ## The SonarQube Watch

@@ -14,6 +14,20 @@ function cli(cwd: string, ...args: string[]): { status: number | null; stdout: s
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+test('trace-check shows what Future AGI would receive from a local stand-in, without key values', () => {
+  const work = tempDir('cli');
+  writeFileSync(join(work, '.env'), 'FI_API_KEY=key-from-dotenv\nFI_SECRET_KEY=secret-from-dotenv\n');
+  const result = cli(work, 'trace-check');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /^Omega sent \d+ trace uploads? \(\d+ spans?\) to the local Future AGI stand-in at http:\/\/127\.0\.0\.1:\d+\/tracer\/v1\/traces, with the X-Api-Key and X-Secret-Key headers\./,
+  );
+  for (const value of ['test-api-key', 'test-secret-key', 'key-from-dotenv', 'secret-from-dotenv', 'api.futureagi.com']) {
+    assert.ok(!result.stdout.includes(value) && !result.stderr.includes(value), value);
+  }
+});
+
 test('path options inside the working directory are accepted', () => {
   const work = tempDir('cli');
   const result = cli(work, 'status', '--state-dir', 'nested/../state');
