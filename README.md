@@ -123,7 +123,12 @@ Settings live in the `sonar` section of `lamplighter.config.json`:
 - **[Tirion](https://www.tirioncode.com/)** (Sonar): the main build tool, and the agent that migrates each file at night
 - **[Omega](https://github.com/future-agi/omega)** (Future AGI): runs the crew, with checkpoints and memory
 - **[SonarQube Cloud](https://sonarcloud.io/)**: quality gate on this repo, and the SonarQube Watch's check on every migrated file
-- **Claude Code**: used for planning, research, review and the README's setup notes; Tirion writes the code
+- **Claude Code**: used for planning, research, review, the README's setup notes, committing the run's logs and reports, and recording and editing the demo video; Tirion writes the code
+
+Other AI tools:
+
+- **[Ollama](https://ollama.com/) with Qwen3 8B** (`qwen3:8b`): the Night Clerk's local model, run through Omega, for the dawn briefing and lessons
+- **[Kokoro](https://github.com/hexgrad/kokoro)** (via [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)): the demo video's narration voice, run offline
 
 ## Setup
 
