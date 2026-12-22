@@ -7,6 +7,10 @@
 
 **Lamplighter migrates your codebase while you sleep, one file at a time, and you wake up to a map of everything it lit.**
 
+[![Watch the demo video (2:55)](docs/demo-video.png)](https://www.youtube.com/watch?v=ExIIKehlmbk)
+
+▶ **[Watch the demo video (2:55)](https://www.youtube.com/watch?v=ExIIKehlmbk)**: Tirion building Lamplighter, the crew at work, and the pull-the-plug test.
+
 Before electricity, lamplighters walked the streets at night and lit the lamps one by one. Lamplighter does the same for a codebase: overnight, a crew of AI agents migrates it from JavaScript to TypeScript, one file at a time, and every file is checked before it counts as lit.
 
 Built for the [Night Shift hackathon](https://wemakedevs.org/hackathons/nightshift) (WeMakeDevs × Sonar × Future AGI).
