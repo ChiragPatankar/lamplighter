@@ -12,10 +12,10 @@ The night on one front page, what went wrong first: [the Lamplighter Gazette](mo
 ██████████████████████████████ 369/369 lit
 ```
 
-|  | Lit | Held for you | Survived the Saboteur | Lessons learned | Restarts survived | Tirion runs | SonarQube clean |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| **Count** | **369** | **0** | **367** | **2** | **6** | **748** | **369/369** |
-|  | 100% of the city | nothing needs a human | property tests, old vs new | kept in Omega memory | resumed from checkpoints | 375 migrations · 373 attacks · 107,351 tokens each | 279 fixed overnight · quality gate OK |
+|  | Lit | Held for you | Survived the Saboteur | Lessons learned | Restarts survived | Tirion runs | Tirion cost | SonarQube clean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Count** | **369** | **0** | **367** | **2** | **6** | **748** | **~$356** | **369/369** |
+|  | 100% of the city | nothing needs a human | property tests, old vs new | kept in Omega memory | resumed from checkpoints | 375 migrations · 373 attacks · 107,351 tokens each | Tirion's estimate at API list prices · from its hourly cost report | 279 fixed overnight · quality gate OK |
 
 **Merged into master: 369 files · Waiting in the pull request: 0 files** · [pull request #8](https://github.com/ChiragPatankar/ramda/pull/8)
 
@@ -145,4 +145,4 @@ Omega recorded 15031 trace events, 2,625 of them workflow checkpoints. Future AG
 
 ---
 
-Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon. Written 2026-12-21T19:49:40.973Z from run `night-2026-12-21T09:10:03.542Z`; 369 files planned.
+Built with Tirion, Omega and SonarQube. Lamplighter, for the Night Shift hackathon. Written 2026-12-22T01:00:09.799Z from run `night-2026-12-21T09:10:03.542Z`; 369 files planned.
