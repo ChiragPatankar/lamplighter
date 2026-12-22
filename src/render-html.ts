@@ -662,7 +662,7 @@ h1{margin:0;font-size:clamp(30px,4.4vw,54px);line-height:1.12;font-weight:650;le
 .briefing-source{margin:10px 0 0;color:var(--muted);font-size:13px}
 .patch-link{color:var(--amber);text-underline-offset:3px;word-break:break-all}
 .patch-command{margin-top:4px;color:var(--muted);font-size:13px}
-.tiles{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;margin:40px 0 16px}
+.tiles{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px;margin:40px 0 16px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
 .tile .value{font-size:34px;font-weight:650;line-height:1.1;color:var(--amber);font-variant-numeric:tabular-nums}
 .tile:nth-child(2) .value{color:var(--red)}
@@ -714,7 +714,7 @@ h3{margin:28px 0 12px;font-size:17px;font-weight:620}
 .incident-restart span,.incident-interrupted span{color:#ffd0a8}
 footer{max-width:1100px;margin:64px auto 0;padding:24px 28px 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
 footer p{margin:4px 0}
-@media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.tile:first-child{grid-column:span 2}}
+@media (max-width:1040px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){main{padding:28px 18px 16px}.replay{flex-wrap:wrap;padding:14px 18px 20px}.scrub{order:3;flex-basis:100%}.sub{font-size:16px}.tile .value{font-size:28px}th,td{padding:10px 12px}.log li{gap:12px}}
 @media (prefers-reduced-motion:reduce){.stars .twinkle,.st-in_progress .wins,.caption{animation:none}}

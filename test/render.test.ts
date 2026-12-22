@@ -110,15 +110,17 @@ test('neither page names the repo by its absolute path, only by its name and a r
   assert.ok(renderMarkdown(withoutRemote).includes('unchanged in `ramda`'));
 });
 
-test('the seven stat tiles fill every row: 7 in one, 2+1+1 / 1+1+1+1 with Lit as a wide hero, or Lit alone then pairs', () => {
+test('the eight stat tiles fill every row: 8 in one, two rows of 4, or four pairs', () => {
   const html = renderHtml(buildReport(sampleInputs()));
 
-  assert.equal(count(html, '<div class="tile">'), 7);
+  assert.equal(count(html, '<div class="tile">'), 8);
   assert.ok(html.indexOf('<div class="label">Lit</div>') < html.indexOf('<div class="tile">', html.indexOf('<div class="tile">') + 1), 'Lit is the first tile');
-  assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/);
-  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\.tile:first-child\{grid-column:span 2\}\}/);
+  assert.match(html, /\.tiles\{display:grid;grid-template-columns:repeat\(8,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media \(max-width:1040px\)\{\.tiles\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/);
+  // The Tirion cost tile sits next to Tirion runs.
+  assert.ok(html.includes('<div class="label">Tirion runs</div><div class="note">2 migrations · 1 attacks · 2,000 tokens each</div></div><div class="tile"><div class="value">–</div><div class="label">Tirion cost</div>'));
   assert.match(html, /@media \(max-width:560px\)\{\.tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
-  assert.equal(html.includes('grid-column:span 2', html.indexOf('@media (max-width:560px)')), false, 'no other tile spans on a phone');
+  assert.equal(html.includes('grid-column:span 2'), false, 'no tile spans: every row is full');
   assert.equal(html.includes('auto-fit'), false);
 });
 
@@ -160,7 +162,7 @@ test('the SonarQube tile, section and notes tell what SonarQube found on the mig
   assert.ok(markdown.includes('## SonarQube on the migrated files'));
   assert.ok(markdown.includes('2 of 3 analyzed files clean (1 fixed overnight by Tirion) · 1 with findings · 0 not analyzed in time · 0 batches pushed'));
   assert.ok(markdown.includes('| `typescript:S1854` | 2 |'));
-  assert.match(markdown, /\| \*\*Count\*\* \| \*\*3\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*3\*\* \| \*\*2\/3\*\* \|/);
+  assert.match(markdown, /\| \*\*Count\*\* \| \*\*3\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*2\*\* \| \*\*1\*\* \| \*\*3\*\* \| \*\*–\*\* \| \*\*2\/3\*\* \|/);
 });
 
 test('both ledgers tell what reached the main branch and what waits in the pull request, and why, with no local path', () => {

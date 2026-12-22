@@ -1,14 +1,14 @@
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { config as loadEnv } from 'dotenv';
-import { DEFAULT_CONFIG_FILE, loadConfig } from './config.ts';
+import { DEFAULT_CONFIG_FILE, DEFAULT_TIRION_BIN, loadConfig } from './config.ts';
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from './crew.ts';
-import { execBlocking, sleepBlocking } from './exec.ts';
+import { execBlocking, execCommand, sleepBlocking } from './exec.ts';
 import { stopTirion } from './lamplighter.ts';
 import { agentBriefingWriter } from './briefing.ts';
 import { agentLessonWriter, type CrewLessons, DEFAULT_LESSON_MODEL, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { createNightLog, type NightLog } from './log.ts';
-import { writeMorningLedger } from './morning.ts';
+import { askTirionCostReport, writeMorningLedger } from './morning.ts';
 import { runNight } from './night.ts';
 import { resolveInside } from './paths.ts';
 import { learningCurve, type Ledger, loadLedger, summarize } from './state.ts';
@@ -164,8 +164,21 @@ function printLearningCurve(ledger: Ledger): void {
   }
 }
 
-async function ledger(stateDir: string, runsDir: string): Promise<void> {
-  const written = await writeMorningLedger({ stateDir, runsDir });
+/** The configured Tirion binary; the default one when the config cannot be read (the ledger needs no config). */
+function configuredTirionBin(configPath: string): string {
+  try {
+    return loadConfig(configPath).tirionBin;
+  } catch {
+    return process.env.LAMPLIGHTER_TIRION_BIN ?? DEFAULT_TIRION_BIN;
+  }
+}
+
+async function ledger(stateDir: string, runsDir: string, configPath: string): Promise<void> {
+  const stored = loadLedger(stateDir);
+  const tirionCostCsv = stored
+    ? await askTirionCostReport({ exec: execCommand, tirionBin: configuredTirionBin(configPath), repo: stored.run.targetRepo, runsDir })
+    : undefined;
+  const written = await writeMorningLedger({ stateDir, runsDir, tirionCostCsv });
   if (!written) {
     console.log('No ledger yet: run `tsx src/cli.ts night` first.');
     return;
@@ -184,7 +197,7 @@ async function main(): Promise<void> {
   } else if (command === 'status') {
     status(values['state-dir']);
   } else if (command === 'ledger') {
-    await ledger(values['state-dir'], values['runs-dir']);
+    await ledger(values['state-dir'], values['runs-dir'], values.config);
   } else {
     console.error(USAGE);
     process.exitCode = 1;

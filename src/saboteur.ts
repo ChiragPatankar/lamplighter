@@ -4,7 +4,7 @@ import { tool, type JsonObject, type ToolDefinition } from '@future-agi/omega-co
 import type { Crew, InspectionResult, SabotageResult } from './crew.ts';
 import { combinedOutput, excerpt, runShell } from './exec.ts';
 import { changedPaths, checkoutFromHead, showHead, toTsPath, trackedAtHead } from './git.ts';
-import { parseTirionRun, runTirion, sweepStaleTirion, type TirionRun } from './lamplighter.ts';
+import { parseTirionRun, pickCost, runTirion, sweepStaleTirion, type TirionRun, tirionRunCost } from './lamplighter.ts';
 
 /** Random inputs per property. */
 export const SABOTEUR_RUNS = 200;
@@ -100,7 +100,8 @@ async function attackOnce(crew: Crew, paths: AttackPaths): Promise<Verdict> {
   crew.log.line('saboteur', `attacking ${paths.tsPath}`);
   const task = buildSaboteurTask(paths, saboteur.command);
   const run = await runTirion(crew, { task, prompt: SABOTEUR_PROMPT, agentId: 'saboteur' });
-  return runVerdict(run) ?? (await runAttackTest(crew, paths, oldSource));
+  const verdict = runVerdict(run) ?? (await runAttackTest(crew, paths, oldSource));
+  return { ...verdict, ...tirionRunCost(run) };
 }
 
 /** Removes the old copy and the generated tests, whatever happened. */
@@ -202,7 +203,8 @@ export async function attack(crew: Crew, path: string): Promise<SabotageResult> 
   }
   const touched = await restoreTouched(crew, paths, migrated);
   discardSnapshot(crew.stateDir);
-  return { ...(touchedVerdict(paths, touched) ?? verdict), durationMs: Date.now() - startedAt };
+  // What Tirion's run cost stays with the attack, whatever the verdict became.
+  return { ...(touchedVerdict(paths, touched) ?? verdict), ...pickCost(verdict), durationMs: Date.now() - startedAt };
 }
 
 function describe(tsPath: string, result: SabotageResult): string {

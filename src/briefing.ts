@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentReply, errorMessage, stripThinking, withTimeout } from './agent.ts';
-import { plural, type ReportCurvePoint, type ReportModel } from './report.ts';
+import { plural, type ReportCurvePoint, type ReportModel, tirionCostDollars } from './report.ts';
 
 /** The Night Clerk's morning note, written once at the end of a shift that ended normally. */
 export interface Briefing {
@@ -66,6 +66,22 @@ export interface BriefingFacts {
   heldBy: HeldGroup[];
   /** The learning curve's first and last hour with a rate; undefined with fewer than two. */
   curve?: { first: CurveEnd; last: CurveEnd };
+  /** Tirion's own estimate of its cost at API list prices, in whole dollars; undefined when it was not recorded. */
+  tirionCost?: TirionCostFacts;
+}
+
+export interface TirionCostFacts {
+  dollars: number;
+  /** Whole hours of Tirion's cost report stand in for the run. */
+  approximate: boolean;
+  /** The subscription plan that covered it, e.g. "Claude plan". */
+  coveredBy?: string;
+}
+
+function tirionCostFacts(model: ReportModel): TirionCostFacts | undefined {
+  const cost = model.tirionCost;
+  const dollars = tirionCostDollars(cost);
+  return dollars === undefined ? undefined : { dollars, approximate: cost.approximate, ...(cost.plan ? { coveredBy: cost.plan } : {}) };
 }
 
 /** Asks a model for the briefing; returns its raw reply. Injectable so tests never need a model. */
@@ -113,6 +129,7 @@ export function gatherFacts(model: ReportModel): BriefingFacts {
   const fixed = files.reduce((sum, file) => sum + (file.sonar?.fixed.length ?? 0), 0);
   const open = files.reduce((sum, file) => sum + (file.sonar?.issues.length ?? 0), 0);
   const merge = mergeFacts(model);
+  const tirionCost = tirionCostFacts(model);
   return {
     total: model.total,
     lit: counts.lit,
@@ -132,7 +149,18 @@ export function gatherFacts(model: ReportModel): BriefingFacts {
     lessons: model.lessons.length,
     heldBy: heldGroups(model),
     ...(first && last && first !== last ? { curve: { first: percentOf(first), last: percentOf(last) } } : {}),
+    ...(tirionCost ? { tirionCost } : {}),
   };
+}
+
+/** "Tirion's cost: about $356 at API list prices (Tirion's own estimate), covered by the Claude plan." */
+function tirionCostFact({ tirionCost }: BriefingFacts): string {
+  if (!tirionCost) {
+    return "Tirion's cost: not recorded for this run.";
+  }
+  const amount = `${tirionCost.approximate ? 'about ' : ''}$${tirionCost.dollars}`;
+  const covered = tirionCost.coveredBy ? `, covered by the ${tirionCost.coveredBy}` : '';
+  return `Tirion's cost: ${amount} at API list prices (Tirion's own estimate)${covered}.`;
 }
 
 function sonarFact({ sonar }: BriefingFacts): string {
@@ -167,6 +195,7 @@ export function factsText(facts: BriefingFacts): string {
     `Restarts survived: ${facts.restarts}.`,
     `Saboteur: ${facts.saboteur.survived} lit files survived its attacks, ${facts.saboteur.broke} broken, ${facts.saboteur.unchallenged} unchallenged.`,
     sonarFact(facts),
+    tirionCostFact(facts),
     `Lessons learned: ${facts.lessons}.`,
     ...held,
     curve,

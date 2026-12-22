@@ -13,6 +13,8 @@ export interface ExecOptions {
   timeoutMs?: number;
   /** Written to the program's standard input, which is then closed; without it, standard input is empty. */
   input?: string;
+  /** The program's whole environment; without it, the program inherits this process's. */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** Runs a program without a shell; injectable so the agents can be tested with fake results. */
@@ -34,9 +36,14 @@ function killGroup(pid: number | undefined): void {
 
 export const execCommand: Exec = (file, args, cwd, options = {}) =>
   new Promise((resolve) => {
-    const { timeoutMs, input } = options;
+    const { timeoutMs, input, env } = options;
     // With a time limit the program leads its own process group, so the kill reaches its children too.
-    const child = spawn(file, args, { cwd, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], detached: timeoutMs !== undefined });
+    const child = spawn(file, args, {
+      cwd,
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      detached: timeoutMs !== undefined,
+      ...(env === undefined ? {} : { env }),
+    });
     if (input !== undefined && child.stdin) {
       // A program that exits without reading all of it closes the pipe: that is its business, not an error here.
       child.stdin.on('error', () => undefined);

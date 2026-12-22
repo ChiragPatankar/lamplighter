@@ -7,8 +7,10 @@ import { loadBriefing } from '../src/briefing.ts';
 import type { LamplighterConfig } from '../src/config.ts';
 import { PULL_REQUEST_TITLE } from '../src/github.ts';
 import { checkFixSuppressions } from '../src/inspector.ts';
+import { createNightLog, EVENTS_FILE } from '../src/log.ts';
 import { GAZETTE_HTML, LEDGER_MD } from '../src/morning.ts';
 import { runNight } from '../src/night.ts';
+import { parseEvents } from '../src/report.ts';
 import { type SonarClient, type SonarIssue, type SonarPullRequestAnalysis, SonarUnavailableError } from '../src/sonar.ts';
 import { type Ledger, loadLedger, saveLedger, type SonarFinding } from '../src/state.ts';
 import { buildFixTask, fixCommitMessage } from '../src/watch.ts';
@@ -387,6 +389,37 @@ test('findings go back to Tirion: a fixed file is re-checked clean, a suppressed
   assert.ok(markdown.includes('**Merged into main: 1 file · Waiting in the pull request: 2 files** · [pull request #2](https://github.com/night/ramda/pull/2)'));
   assert.ok(markdown.includes('To review them, run `git log origin/main..origin/night-shift`'));
   assert.ok(markdown.includes('- source/c.ts has 1 SonarQube finding (left for a human): typescript:S1854 at line 2:'));
+});
+
+test('migrations, attacks and SonarQube fixes each record Tirion’s cost, so the Morning Ledger needs no cost report', async () => {
+  const s = setup({ costUsdMicros: 2_000_000, savingsCsv: 'bucket_start_at,estimated_usd_micros\n' });
+  const sonar = fakeSonar(s.repo, s.origin, { findings: { 'source/b.ts': [FINDING] } });
+  const saboteur = { enabled: true, command: 'node', timeoutSeconds: 30 };
+
+  await runNight({
+    config: { ...config(s, { batchSize: 1 }), saboteur },
+    stateDir: s.stateDir,
+    runsDir: s.runsDir,
+    log: createNightLog(s.runsDir),
+    push: true,
+    sonar,
+    ...fakeTime(),
+  });
+
+  const events = parseEvents(readFileSync(join(s.runsDir, EVENTS_FILE), 'utf8'));
+  const runs = events.filter((event) => ['lamplight', 'sabotage', 'fix_attempt'].includes(event.event));
+  assert.deepEqual(
+    ['lamplight', 'sabotage', 'fix_attempt'].map((kind) => runs.filter((event) => event.event === kind).length),
+    [3, 3, 1],
+  );
+  for (const event of runs) {
+    assert.deepEqual([event.costUsdMicros, event.coveredUsdMicros], [2_000_000, 2_000_000], event.event);
+  }
+  assert.equal(existsSync(s.tirion.savingsCallsFile), false, 'every run had a cost: Tirion was not asked for its report');
+  const markdown = readFileSync(join(s.runsDir, LEDGER_MD), 'utf8');
+  assert.ok(markdown.includes('| **$14** |'), 'seven runs at $2');
+  assert.ok(markdown.includes("Tirion's estimate at API list prices · covered by the Claude plan"));
+  assert.ok(readFileSync(join(s.runsDir, GAZETTE_HTML), 'utf8').includes('<dt>Tirion (Claude plan)</dt><dd>$14</dd>'));
 });
 
 test('the fix task names every finding, and a NOSONAR fix fails the Inspector', () => {

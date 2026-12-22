@@ -271,6 +271,8 @@ export interface FakeTirion {
   heartbeatFile: string;
   /** One line per Saboteur call: the path it attacked. */
   sabotageCallsFile: string;
+  /** One JSON line per `tirion savings` call: its arguments, folder and environment's names. */
+  savingsCallsFile: string;
   /** One JSON line per migration call: the full task Tirion was given. */
   tasksFile: string;
   /** One JSON line per SonarQube fix call: the full task Tirion was given. */
@@ -284,6 +286,10 @@ export interface FakeTirionOptions {
   breaks?: string[];
   /** .ts paths whose SonarQube fix hides the findings behind a NOSONAR comment instead of fixing them. */
   suppressesFindings?: string[];
+  /** Each run reports this cost in `usage.turn`, all of it covered by a subscription plan; without it, no cost. */
+  costUsdMicros?: number;
+  /** What `tirion savings` prints; without it, the cost report fails (exit 1). */
+  savingsCsv?: string;
 }
 
 /** The line the fake Tirion's SonarQube fix appends; a fake SonarQube reports no findings on a file holding it. */
@@ -309,10 +315,25 @@ export function fakeTirion(dir: string, options: FakeTirionOptions = {}): FakeTi
   const tasksFile = join(dir, 'tirion-tasks.jsonl');
   const fixTasksFile = join(dir, 'tirion-fix-tasks.jsonl');
   const marker = join(dir, 'tirion-hung');
+  const savingsCallsFile = join(dir, 'tirion-savings-calls.jsonl');
+  const cost = options.costUsdMicros;
+  const turn = cost === undefined ? undefined : { estimated_usd_micros: cost, subscription_covered_usd_micros: cost, usd_origin: 'local_estimate' };
   const script = `#!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
+if (process.argv[2] === 'savings') {
+  appendFileSync(${JSON.stringify(savingsCallsFile)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: Object.keys(process.env) }) + '\\n');
+  const csv = ${JSON.stringify(options.savingsCsv ?? null)};
+  if (csv === null) {
+    process.stderr.write('no cost report here\\n');
+    process.exit(1);
+  }
+  process.stdout.write(csv);
+  process.exit(0);
+}
+const turn = ${JSON.stringify(turn ?? null)};
+const withCost = (usage) => (turn ? { ...usage, turn } : usage);
 const task = readFileSync(0, 'utf8');
 if (task.startsWith('You are the Saboteur')) {
   const path = task.match(/crew\\. (.+) was just migrated to /)[1];
@@ -324,7 +345,7 @@ if (task.startsWith('You are the Saboteur')) {
   writeFileSync(testFile, broken
     ? "console.log('Property failed after 3 tests');\\nconsole.log('  Counterexample: [-1]');\\nprocess.exit(1);\\n"
     : 'process.exit(require("node:fs").existsSync(' + JSON.stringify(oldCopy) + ') ? 0 : 2);\\n');
-  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: broken ? 'BROKEN: [-1]' : 'SURVIVED' }));
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: broken ? 'BROKEN: [-1]' : 'SURVIVED', usage: withCost({}) }));
   process.exit(0);
 }
 if (task.startsWith(${JSON.stringify(FIX_TASK_START)})) {
@@ -332,7 +353,7 @@ if (task.startsWith(${JSON.stringify(FIX_TASK_START)})) {
   appendFileSync(${JSON.stringify(fixTasksFile)}, JSON.stringify(task) + '\\n');
   const suppress = ${JSON.stringify(options.suppressesFindings ?? [])}.includes(tsPath);
   appendFileSync(tsPath, (suppress ? '// NOSONAR' : ${JSON.stringify(SONAR_FIX_LINE)}) + '\\n');
-  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Fixed.\\nDONE' }));
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Fixed.\\nDONE', usage: withCost({}) }));
   process.exit(0);
 }
 const path = task.match(/TypeScript: (.+)\\.$/m)[1];
@@ -352,10 +373,10 @@ if (path === ${JSON.stringify(options.hangOn ?? null)} && !existsSync(${JSON.str
   const tsPath = path.replace(/\\.js$/, '.ts');
   execFileSync('git', ['mv', path, tsPath]);
   appendFileSync(tsPath, 'export type Lit = true;\\n');
-  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Migrated.\\nDONE', usage: { input_tokens: 10, output_tokens: 5 } }));
+  process.stdout.write(JSON.stringify({ outcome: { status: 'completed' }, final_text: 'Migrated.\\nDONE', usage: withCost({ input_tokens: 10, output_tokens: 5 }) }));
 }
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
-  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile, tasksFile, fixTasksFile };
+  return { bin, callsFile, pidFile, heartbeatFile, sabotageCallsFile, tasksFile, fixTasksFile, savingsCallsFile };
 }

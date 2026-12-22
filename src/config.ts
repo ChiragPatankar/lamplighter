@@ -64,6 +64,7 @@ type RawConfig = Partial<Omit<LamplighterConfig, 'saboteur' | 'sonar'>> & {
 };
 
 export const DEFAULT_CONFIG_FILE = 'lamplighter.config.json';
+export const DEFAULT_TIRION_BIN = 'tirion';
 
 const DEFAULTS = {
   repo: '../ramda',
@@ -71,7 +72,7 @@ const DEFAULTS = {
   exclude: ['source/index.js'],
   typecheck: 'npm run typecheck',
   test: "BABEL_ENV=cjs npx mocha --require ./test/setup/register.cjs --reporter dot 'test/*.js'",
-  tirionBin: 'tirion',
+  tirionBin: DEFAULT_TIRION_BIN,
   ghBin: 'gh',
   maxAttempts: 2,
   timeoutSeconds: 900,

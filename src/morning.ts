@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { loadBriefing } from './briefing.ts';
-import { execCommand } from './exec.ts';
+import { type Exec, execCommand } from './exec.ts';
 import { toTsPath } from './git.ts';
+import { identityEnv } from './lamplighter.ts';
 import { type LearnedLesson, LessonBook, LESSONS_FILE } from './lessons.ts';
 import { EVENTS_FILE, type NightLog } from './log.ts';
 import { PATCHES_DIR, patchPath } from './patches.ts';
@@ -12,12 +13,14 @@ import {
   countLines,
   GAZETTE_FILE,
   type HeldPatch,
+  needsTirionCostReport,
   type OmegaTraces,
   parseEvents,
   type RepoIdentity,
   repoIdentity,
   type ReportInputs,
   type ReportModel,
+  TIRION_COST_REPORT_ARGS,
 } from './report.ts';
 import { renderGazette } from './render-gazette.ts';
 import { renderHtml } from './render-html.ts';
@@ -35,6 +38,8 @@ export interface MorningLedgerOptions {
   now?: Date;
   /** Times are shown at this UTC offset, in minutes; defaults to this machine's. */
   utcOffsetMinutes?: number;
+  /** Tirion's hourly cost report, from askTirionCostReport, for the final report; absent in the refresh after a file. */
+  tirionCostCsv?: string;
 }
 
 export interface WrittenLedger {
@@ -140,8 +145,61 @@ export async function loadRepoIdentity(targetRepo: string, cwd = process.cwd()):
   return repoIdentity(targetRepo, await originUrl(targetRepo), cwd);
 }
 
+export const TIRION_COST_REPORT_TIMEOUT_MS = 60_000;
+
+/** What `tirion savings` gets: the user identity and where its data and programs are, never an API key. */
+export function costReportEnv(source: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
+  const env = identityEnv(source);
+  for (const key of ['HOME', 'PATH', 'TMPDIR']) {
+    const value = source[key];
+    if (value) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
+export interface CostReportOptions {
+  exec: Exec;
+  /** The configured Tirion binary. */
+  tirionBin: string;
+  /** The target repo's folder: Tirion reports on the workspace it runs in. */
+  repo: string;
+  runsDir: string | undefined;
+  log?: NightLog;
+}
+
+/**
+ * Tirion's hourly cost report of the target repo's workspace, as CSV; asked for only when some Tirion run of the night
+ * recorded no cost. Undefined when it is not needed or Tirion cannot give it. Never throws: the report is written anyway.
+ */
+export async function askTirionCostReport({ exec, tirionBin, repo, runsDir, log }: CostReportOptions): Promise<string | undefined> {
+  if (!needsTirionCostReport(parseEvents(readEvents(runsDir)))) {
+    return undefined;
+  }
+  let why: string;
+  try {
+    const result = await exec(tirionBin, TIRION_COST_REPORT_ARGS, repo, { timeoutMs: TIRION_COST_REPORT_TIMEOUT_MS, env: costReportEnv() });
+    if (result.exitCode === 0) {
+      return result.stdout;
+    }
+    // Only the exit code: the night log is published, and Tirion's output may name local paths.
+    why = result.timedOut ? 'it timed out' : `exit ${result.exitCode}`;
+  } catch {
+    why = 'it could not be run';
+  }
+  log?.line('nightclerk', `could not read Tirion's cost report (${why}); the report says the cost was not recorded`);
+  return undefined;
+}
+
 /** Everything the report needs, read from the state dir, the runs dir and the target repo. */
-export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir: string | undefined, now: Date): Promise<ReportInputs> {
+export async function loadReportInputs(
+  ledger: Ledger,
+  stateDir: string,
+  runsDir: string | undefined,
+  now: Date,
+  tirionCostCsv?: string,
+): Promise<ReportInputs> {
   const lines = Object.fromEntries(ledger.files.map((file) => [file.path, fileLines(ledger.run.targetRepo, file.path)]));
   const repo = await loadRepoIdentity(ledger.run.targetRepo);
   const briefing = loadBriefing(stateDir, ledger.run.id);
@@ -155,6 +213,7 @@ export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir
     ...(briefing ? { briefing } : {}),
     patches: readPatches(ledger, runsDir),
     omega: readOmegaTraces(stateDir),
+    ...(tirionCostCsv === undefined ? {} : { tirionCostCsv }),
   };
 }
 
@@ -163,12 +222,17 @@ export async function loadReportInputs(ledger: Ledger, stateDir: string, runsDir
  * local path the ledger, the lessons or the events kept (a held file's stack trace, say) is scrubbed here, at render
  * time: older ledgers are covered too, and the files on disk stay as they were.
  */
-export async function buildMorningModel(stateDir: string, runsDir: string | undefined, now: Date): Promise<ReportModel | undefined> {
+export async function buildMorningModel(
+  stateDir: string,
+  runsDir: string | undefined,
+  now: Date,
+  tirionCostCsv?: string,
+): Promise<ReportModel | undefined> {
   const ledger = loadLedger(stateDir);
   if (!ledger) {
     return undefined;
   }
-  const model = buildReport(await loadReportInputs(ledger, stateDir, runsDir, now));
+  const model = buildReport(await loadReportInputs(ledger, stateDir, runsDir, now, tirionCostCsv));
   const places = localPaths({ repo: ledger.run.targetRepo, repoName: model.repoName, stateDir, runsDir });
   return pathScrubber(places).value(model);
 }
@@ -180,8 +244,14 @@ function writeAtomic(path: string, contents: string): void {
 }
 
 /** Writes morning-ledger.html, morning-ledger.md and the Gazette to the runs dir; undefined when there is no ledger yet. */
-export async function writeMorningLedger({ stateDir, runsDir, now = new Date(), utcOffsetMinutes }: MorningLedgerOptions): Promise<WrittenLedger | undefined> {
-  const model = await buildMorningModel(stateDir, runsDir, now);
+export async function writeMorningLedger({
+  stateDir,
+  runsDir,
+  now = new Date(),
+  utcOffsetMinutes,
+  tirionCostCsv,
+}: MorningLedgerOptions): Promise<WrittenLedger | undefined> {
+  const model = await buildMorningModel(stateDir, runsDir, now, tirionCostCsv);
   if (!model) {
     return undefined;
   }
@@ -201,15 +271,17 @@ export interface RefreshOptions {
   runsDir?: string;
   log: NightLog;
   clock: () => Date;
+  /** Tirion's hourly cost report, for the final report of a shift. */
+  tirionCostCsv?: string;
 }
 
 /** Rewrites the Morning Ledger. Never throws: a report that cannot be written must not stop the shift. */
-export async function refreshMorningLedger({ stateDir, runsDir, log, clock }: RefreshOptions): Promise<void> {
+export async function refreshMorningLedger({ stateDir, runsDir, log, clock, tirionCostCsv }: RefreshOptions): Promise<void> {
   if (!runsDir) {
     return;
   }
   try {
-    await writeMorningLedger({ stateDir, runsDir, now: clock() });
+    await writeMorningLedger({ stateDir, runsDir, now: clock(), tirionCostCsv });
   } catch (error) {
     log.line('nightclerk', `could not write the Morning Ledger: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -134,7 +134,7 @@ test('the weather report is the quality gates: clear skies for OK, a storm for E
   assert.deepEqual(weatherReport(buildReport(sampleInputs({ ledger })))[1].title, 'Fog over the pull request');
 });
 
-test('the receipt adds up the night, with a model cost only when the Night Clerk ran on a local Ollama model', () => {
+test('the receipt adds up the night, with the Night Clerk at $0.00 only when it ran on a local Ollama model', () => {
   const clerk = (model: string) => ({ at: at('00:00:01'), agent: 'nightclerk', event: 'clerk', model });
   const local = buildReport(sampleInputs({ events: [...SAMPLE_EVENTS, clerk('ollama:qwen3:8b')] }));
 
@@ -145,18 +145,21 @@ test('the receipt adds up the night, with a model cost only when the Night Clerk
     ['SonarQube fixes', '0'],
     ['Hours worked', '2.3'],
     ['Restarts survived', '1'],
-    ['Model cost (local)', '$0.00'],
+    ['Tirion', 'not recorded'],
+    ['Night Clerk (local)', '$0.00'],
   ]);
   const html = renderGazette(local);
-  assert.ok(html.includes('<dt>Model cost (local)</dt><dd>$0.00</dd>'));
+  assert.ok(html.includes('<dt>Night Clerk (local)</dt><dd>$0.00</dd>'));
+  assert.ok(html.includes('</section><p class="r-note">Tirion did not record its cost for this run.</p>'));
+  assert.equal(html.includes('Model cost'), false);
   // Labels take the room their text needs; the value column only what the values need, and the leader fills the gap.
   assert.ok(html.includes('.receipt dl{display:grid;grid-template-columns:minmax(max-content,1fr) auto;'));
   assert.ok(html.includes('.receipt dt::after{content:"";flex:1 1 auto;'));
   assert.equal(/\.receipt dt\{[^}]*overflow:hidden/.test(html), false);
   assert.ok(html.includes('<p class="r-total"><span>TOTAL LAMPS LIT</span><span>2</span></p>'));
   for (const model of [buildReport(sampleInputs({ events: [...SAMPLE_EVENTS, clerk('google:gemini-3.5-flash')] })), buildReport(sampleInputs())]) {
-    assert.equal(receiptLines(model).some(([label]) => label.startsWith('Model cost')), false);
-    assert.equal(renderGazette(model).includes('Model cost'), false);
+    assert.equal(receiptLines(model).some(([label]) => label.startsWith('Night Clerk')), false);
+    assert.equal(renderGazette(model).includes('Night Clerk (local)'), false);
   }
 });
 

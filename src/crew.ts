@@ -31,6 +31,10 @@ export type LamplightResult = {
   outcome: LamplightOutcome;
   reason?: string;
   tokens?: number;
+  /** Tirion's estimate of the run's cost at API list prices, in millionths of a dollar, when it reported one. */
+  costUsdMicros?: number;
+  /** The part of it a subscription plan covered, when Tirion reported it. */
+  coveredUsdMicros?: number;
   durationMs: number;
 };
 
@@ -48,6 +52,10 @@ export type SabotageVerdict = 'survived' | 'broken' | 'unchallenged' | 'skipped'
 export type SabotageResult = {
   verdict: SabotageVerdict;
   reason?: string;
+  /** The Saboteur's Tirion run's cost at API list prices, in millionths of a dollar, when Tirion reported one. */
+  costUsdMicros?: number;
+  /** The part of it a subscription plan covered, when Tirion reported it. */
+  coveredUsdMicros?: number;
   durationMs: number;
 };
 

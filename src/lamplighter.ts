@@ -141,6 +141,46 @@ function countTokens(usage: Record<string, unknown> | undefined): number | undef
   return parts.length > 0 ? parts.reduce((sum, value) => sum + value, 0) : undefined;
 }
 
+/** What one Tirion run cost, as Tirion estimated it at API list prices; absent fields were not reported. */
+export interface RunCost {
+  /** Tirion's estimate at API list prices, in millionths of a dollar. */
+  costUsdMicros?: number;
+  /** The part of it a subscription plan covered, in millionths of a dollar. */
+  coveredUsdMicros?: number;
+}
+
+function finiteNumber(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** The cost fields of `usage.turn`, or of `usage.session` when the turn has none; every field is optional. */
+function readCost(usage: Record<string, unknown> | undefined): RunCost {
+  for (const scope of ['turn', 'session']) {
+    const record = usage?.[scope];
+    if (typeof record !== 'object' || record === null) {
+      continue;
+    }
+    const fields = record as Record<string, unknown>;
+    const cost = finiteNumber(fields, 'estimated_usd_micros');
+    if (cost !== undefined) {
+      const covered = finiteNumber(fields, 'subscription_covered_usd_micros');
+      return { costUsdMicros: cost, ...(covered === undefined ? {} : { coveredUsdMicros: covered }) };
+    }
+  }
+  return {};
+}
+
+/** What a Tirion run cost, from its result-json; empty when Tirion reported no cost. */
+export function tirionRunCost(run: Pick<TirionRun, 'stdout'>): RunCost {
+  return readCost(parseReport(run.stdout)?.usage);
+}
+
+/** Only the cost fields of a result, for carrying them over to another. */
+export function pickCost({ costUsdMicros, coveredUsdMicros }: RunCost): RunCost {
+  return { ...(costUsdMicros === undefined ? {} : { costUsdMicros }), ...(coveredUsdMicros === undefined ? {} : { coveredUsdMicros }) };
+}
+
 function lastLine(text: string): string {
   const lines = text.trim().split('\n');
   return lines.at(-1)?.trim() ?? '';
@@ -152,7 +192,7 @@ function normalizeVerdict(line: string): string {
   return trimEndWhere(leading, (char) => '*_`~.!?,;:'.includes(char) || isWhitespace(char));
 }
 
-type Verdict = Omit<LamplightResult, 'durationMs' | 'tokens'>;
+type Verdict = Omit<LamplightResult, 'durationMs' | 'tokens' | 'costUsdMicros' | 'coveredUsdMicros'>;
 
 function verdictOf(run: TirionRun, report: TirionReport | undefined): Verdict {
   const finalText = report?.final_text ?? '';
@@ -188,7 +228,7 @@ function verdictOf(run: TirionRun, report: TirionReport | undefined): Verdict {
 export function parseTirionRun(run: TirionRun, durationMs: number): LamplightResult {
   const report = parseReport(run.stdout);
   const tokens = countTokens(report?.usage);
-  return { ...verdictOf(run, report), ...(tokens === undefined ? {} : { tokens }), durationMs };
+  return { ...verdictOf(run, report), ...(tokens === undefined ? {} : { tokens }), ...readCost(report?.usage), durationMs };
 }
 
 /** Grace beyond Tirion's own --timeout before the runner kills it. */

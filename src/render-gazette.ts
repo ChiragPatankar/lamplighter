@@ -14,6 +14,9 @@ import {
   patchCommand,
   plural,
   type ReportModel,
+  tirionCostAmount,
+  tirionCostLabel,
+  tirionCostNote,
 } from './report.ts';
 import { escapeHtml } from './render-html.ts';
 import { NOTHING_WENT_WRONG, type Trouble, TROUBLE_GROUPS, troubles } from './went-wrong.ts';
@@ -189,7 +192,10 @@ export function weatherReport(model: ReportModel, utcOffsetMinutes = 0): Weather
   return reports;
 }
 
-/** The thermal receipt's lines; the model cost only when the Night Clerk ran on a local Ollama model. */
+/**
+ * The thermal receipt's lines: Tirion's own cost estimate ("not recorded" when it kept none), and the Night Clerk's
+ * $0.00 only when it ran on a local Ollama model.
+ */
 export function receiptLines(model: ReportModel): Array<[label: string, value: string]> {
   const facts = gatherFacts(model);
   const lines: Array<[string, string]> = [
@@ -199,9 +205,10 @@ export function receiptLines(model: ReportModel): Array<[label: string, value: s
     ['SonarQube fixes', formatNumber(facts.sonar.fixed)],
     ['Hours worked', facts.hours.toFixed(1)],
     ['Restarts survived', formatNumber(model.restarts)],
+    [tirionCostLabel(model.tirionCost), tirionCostAmount(model.tirionCost)],
   ];
   if (model.clerkModel?.startsWith('ollama:')) {
-    lines.push(['Model cost (local)', '$0.00']);
+    lines.push(['Night Clerk (local)', '$0.00']);
   }
   return lines;
 }
@@ -320,6 +327,7 @@ function receipt(model: ReportModel, utcOffsetMinutes: number): string {
     `<p class="r-total"><span>TOTAL LAMPS LIT</span><span>${formatNumber(model.counts.lit)}</span></p>`,
     '<p class="r-foot">Thank you. Come again tonight.</p>',
     '</section>',
+    `<p class="r-note">${esc(tirionCostNote(model.tirionCost))}</p>`,
   ].join('');
 }
 
@@ -409,6 +417,7 @@ q{font-style:italic}
 .receipt dd{margin:0;padding-left:2px;text-align:right;white-space:nowrap}
 .receipt .r-total{display:flex;justify-content:space-between;font-weight:700;margin:6px 0 2px}
 .r-foot{text-align:center;font-size:11px}
+.r-note{margin:0 auto 8px;max-width:260px;text-align:center;font-size:12px;font-style:italic;color:var(--faded)}
 .classified-head{margin:0 0 6px;text-align:center;font-weight:700;letter-spacing:.2em;text-transform:uppercase}
 .ad{margin:0 0 6px;padding:6px 8px;border:1px solid var(--ink);font-size:14px;overflow-wrap:anywhere}
 .ad strong{font-variant:small-caps}

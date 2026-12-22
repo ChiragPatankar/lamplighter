@@ -31,7 +31,10 @@ test('the comment says good morning, quotes the briefing, tallies the night and 
   assert.ok(comment.startsWith('## \u{1F3EE} Good morning from the night shift on `ramda`\n'));
   assert.ok(comment.includes('run `night-1`, shift 1'));
   assert.ok(comment.includes('\n> The crew lit 2 of 6 files.\n'));
-  assert.equal(tallyLine(model), '2 lit · 2 held · 0 SonarQube fixes · 2.3 hours worked · 1 restart survived · 3 Tirion runs');
+  assert.equal(
+    tallyLine(model),
+    '2 lit · 2 held · 0 SonarQube fixes · 2.3 hours worked · 1 restart survived · 3 Tirion runs · Tirion cost: not recorded',
+  );
   assert.ok(comment.includes(`**Tally:** ${tallyLine(model)}`));
   assert.equal(mergeLine(model), 'Merged into master: 1 file · Waiting in this pull request: 1 file');
   assert.ok(comment.includes('**Merged into master: 1 file · Waiting in this pull request: 1 file**'));

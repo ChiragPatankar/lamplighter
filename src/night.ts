@@ -8,7 +8,7 @@ import { push } from './git.ts';
 import { sweepStaleTirion } from './lamplighter.ts';
 import type { CrewLessons } from './lessons.ts';
 import { type NightLog, withoutLocalPaths } from './log.ts';
-import { buildMorningModel, loadRepoIdentity, refreshMorningLedger } from './morning.ts';
+import { askTirionCostReport, buildMorningModel, loadRepoIdentity, refreshMorningLedger } from './morning.ts';
 import { postMorningReport } from './morning-post.ts';
 import { localPaths } from './paths.ts';
 import { createSonarClient, type SonarClient } from './sonar.ts';
@@ -200,10 +200,15 @@ function logClerk(log: NightLog, model: string | undefined): void {
   }
 }
 
+/** Tirion's model, named in the log, so the reports can name the subscription plan that covered Tirion's cost. */
+function logTirion(log: NightLog, model: string): void {
+  log.event('lamplighter', 'tirion', { model });
+}
+
 /** The morning report on the night's pull request, from the night as the Morning Ledger has it. Never throws. */
-async function postMorning(crew: Crew, processed: number): Promise<void> {
+async function postMorning(crew: Crew, processed: number, tirionCostCsv: string | undefined): Promise<void> {
   try {
-    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock());
+    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock(), tirionCostCsv);
     await postMorningReport(crew, model, { processed });
   } catch (error) {
     crew.log.line('nightclerk', `could not post the morning report, carrying on: ${errorMessage(error)}`);
@@ -211,9 +216,9 @@ async function postMorning(crew: Crew, processed: number): Promise<void> {
 }
 
 /** The Night Clerk's morning note, from the night as the Morning Ledger has it. Never throws. */
-async function writeDawnBriefing(crew: Crew, options: NightOptions): Promise<void> {
+async function writeDawnBriefing(crew: Crew, options: NightOptions, tirionCostCsv: string | undefined): Promise<void> {
   try {
-    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock());
+    const model = await buildMorningModel(crew.stateDir, crew.runsDir, crew.clock(), tirionCostCsv);
     if (!model) {
       return;
     }
@@ -255,6 +260,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   log.line('crew', formatHeader(ledger));
   logTracing(log);
   logClerk(log, options.briefing?.model);
+  logTirion(log, crew.model);
   await sweepStaleTirion(crew);
   const watch = createWatch(crew, options, sleep);
 
@@ -289,11 +295,19 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   const summary: NightSummary = { processed, stopReason, counts: summarize(ledger) };
   log.line('crew', formatFooter(summary, ledger.files.length));
   log.event('crew', 'shift_end', { ...summary });
-  await writeDawnBriefing(crew, options);
-  await refreshMorningLedger(crew);
+  // Asked once, for the final report only: the briefing, the Morning Ledger and the pull request share its figure.
+  const tirionCostCsv = await askTirionCostReport({
+    exec: crew.exec,
+    tirionBin: config.tirionBin,
+    repo: config.repo,
+    runsDir: crew.runsDir,
+    log,
+  });
+  await writeDawnBriefing(crew, options, tirionCostCsv);
+  await refreshMorningLedger({ ...crew, tirionCostCsv });
   // Last, so a slow or failing gh never holds up the briefing or the Morning Ledger.
   if (watch) {
-    await postMorning(crew, processed);
+    await postMorning(crew, processed, tirionCostCsv);
   }
   return summary;
 }

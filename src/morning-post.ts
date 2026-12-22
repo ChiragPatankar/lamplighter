@@ -8,7 +8,7 @@ import { gatherFacts, templateBriefing } from './briefing.ts';
 import type { Crew } from './crew.ts';
 import { originUrl, toTsPath } from './git.ts';
 import { commentOnPullRequest, editPullRequestDescription, githubRepoOf, pullRequestDescription, type PullRequestRef } from './github.ts';
-import { findingText, formatNumber, type HeldFile, patchCommand, plural, type ReportModel, WAITING_PREFIX } from './report.ts';
+import { findingText, formatNumber, type HeldFile, patchCommand, plural, type ReportModel, tirionCostTally, WAITING_PREFIX } from './report.ts';
 import { escapeMarkdown, markdownCode } from './render-md.ts';
 import { type MorningReportRecord, saveLedger } from './state.ts';
 import { clip, heldGroupReason, heldGroups, type HeldGroup, mainBlocker, NOTHING_WENT_WRONG, type Trouble, type TroubleGroup, troubles } from './went-wrong.ts';
@@ -43,7 +43,10 @@ export interface MorningReportOptions {
   maxChars?: number;
 }
 
-/** "215 lit · 20 held · 12 SonarQube fixes · 5.9 hours worked · 5 restarts survived · 235 Tirion runs" */
+/**
+ * "215 lit · 20 held · 12 SonarQube fixes · 5.9 hours worked · 5 restarts survived · 235 Tirion runs ·
+ * Tirion cost: ~$356 at API list prices, covered by the Claude plan"
+ */
 export function tallyLine(model: ReportModel): string {
   const facts = gatherFacts(model);
   return [
@@ -53,6 +56,7 @@ export function tallyLine(model: ReportModel): string {
     `${facts.hours} hours worked`,
     `${plural(model.restarts, 'restart')} survived`,
     plural(model.tirion.runs, 'Tirion run'),
+    tirionCostTally(model.tirionCost),
   ].join(' · ');
 }
 

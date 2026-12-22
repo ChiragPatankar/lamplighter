@@ -46,10 +46,33 @@ test('a night lights every file, one commit each', async () => {
   assert.ok(loadLedger(stateDir)?.files.every((file) => file.status === 'lit' && file.commit && file.attempts === 1));
   assert.ok(log.lines.includes('[crew] shift started: 3 planned, 0 lit, 0 held, starting at file 1'));
   assert.ok(log.lines.includes('[crew] file 2/3 · 2 lit · 0 held'));
-  assert.ok(log.lines.at(-2)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+  assert.ok(log.lines.at(-3)?.startsWith('[crew] shift ended (all files done): 3 files this shift'));
+  // The fake Tirion has no cost report: the final report says the cost was not recorded, and the shift carries on.
+  assert.equal(log.lines.at(-2), "[nightclerk] could not read Tirion's cost report (exit 1); the report says the cost was not recorded");
   // No briefing writer was given: the note is written from the night's numbers, after the shift ends.
   assert.equal(log.lines.at(-1), "[nightclerk] wrote the dawn briefing from the night's numbers (no briefing writer)");
   assertMorningLedger(runsDir, loadLedger(stateDir));
+});
+
+test('runs that recorded no cost: Tirion’s hourly cost report is asked for once, in the target repo, at the end of the shift', async () => {
+  const repo = gitRepo();
+  const work = tempDir('night');
+  const hour = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000).toISOString().replace('.000Z', 'Z');
+  const tirion = fakeTirion(work, { savingsCsv: `bucket_start_at,event_count,estimated_usd_micros\n2020-01-01T00:00:00Z,9,99000000\n${hour},3,3500000\n` });
+  const stateDir = join(work, 'state');
+  const runsDir = join(work, 'runs');
+
+  await runNight({ config: testConfig(repo, { tirionBin: tirion.bin }), stateDir, runsDir, log: createNightLog(runsDir) });
+
+  // Not in the refresh after each of the three files: once, for the final report.
+  const asked = readFileSync(tirion.savingsCallsFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { args: string[]; cwd: string; env: string[] });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].args, ['savings', '--scope', 'workspace', '--by', 'time', '--time-bucket', 'hourly', '--format', 'csv']);
+  assert.equal(realpathSync(asked[0].cwd), realpathSync(repo));
+  assert.equal(asked[0].env.some((name) => /KEY|TOKEN|SECRET/.test(name)), false);
+  const markdown = readFileSync(join(runsDir, LEDGER_MD), 'utf8');
+  assert.ok(markdown.includes('| **~$4** |'));
+  assert.ok(markdown.includes('from its hourly cost report'));
 });
 
 /** Both Morning Ledger files exist and their headline counts match the ledger. */

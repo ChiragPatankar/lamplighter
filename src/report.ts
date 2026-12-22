@@ -44,6 +44,11 @@ export interface ReportInputs {
   patches?: Readonly<Record<string, HeldPatch>>;
   /** What Omega's trace file holds; absent when it was not read. */
   omega?: OmegaTraces;
+  /**
+   * Tirion's hourly cost report for the target repo's workspace (`tirion savings ... --format csv`), asked for only
+   * when the final report is written and some Tirion run recorded no cost; absent otherwise.
+   */
+  tirionCostCsv?: string;
 }
 
 /** A held file's last attempt, kept as a patch file in the runs dir. */
@@ -221,6 +226,22 @@ export interface TirionUsage {
   tokensPerRun: number;
 }
 
+/** Where the night's Tirion cost comes from: its runs' own results, its hourly cost report, or nowhere. */
+export type TirionCostSource = 'runs' | 'tirion-hourly' | 'unknown';
+
+/** What Tirion's work cost tonight, as Tirion itself estimated it at API list prices. */
+export interface TirionCost {
+  source: TirionCostSource;
+  /** Millionths of a dollar; absent when unknown. */
+  usdMicros?: number;
+  /** The part a subscription plan covered, in millionths of a dollar; absent when Tirion did not say. */
+  coveredUsdMicros?: number;
+  /** True when whole hours of Tirion's report stand in for the run, so a little work around it may be counted. */
+  approximate: boolean;
+  /** The plan that covered it, e.g. "Claude plan"; absent when nothing was covered or Tirion did not say. */
+  plan?: string;
+}
+
 export interface ReportModel {
   runId: string;
   /** The repo's public name, e.g. "ramda/ramda". */
@@ -244,6 +265,8 @@ export interface ReportModel {
   lessons: ReportLesson[];
   incidents: Incident[];
   tirion: TirionUsage;
+  /** What Tirion's work cost, from its runs' results or its hourly cost report; never from a model. */
+  tirionCost: TirionCost;
   sonar: SonarSummary;
   /** The Night Clerk's dawn briefing; absent until a shift has ended normally. */
   briefing?: { text: string; source: Briefing['source'] };
@@ -597,6 +620,111 @@ export function tirionUsage(events: readonly NightEvent[]): TirionUsage {
   };
 }
 
+/** The events of a Tirion run: a migration, a SonarQube fix, or an attack (a skipped attack ran no Tirion). */
+function isTirionRun(event: NightEvent): boolean {
+  return event.event === 'lamplight' || event.event === 'fix_attempt' || (event.event === 'sabotage' && event.verdict !== 'skipped');
+}
+
+/** The sum of the runs' recorded costs; undefined when any Tirion run recorded none, or no run is in the events. */
+function recordedCost(events: readonly NightEvent[]): Pick<TirionCost, 'usdMicros' | 'coveredUsdMicros'> | undefined {
+  const runs = events.filter(isTirionRun);
+  const costs = runs.map((event) => num(event, 'costUsdMicros'));
+  // Without a single run in the events, $0 would be a claim the events cannot back.
+  if (costs.length === 0 || costs.some((cost) => cost === undefined)) {
+    return undefined;
+  }
+  const covered = runs.map((event) => num(event, 'coveredUsdMicros')).filter((value): value is number => value !== undefined);
+  return {
+    usdMicros: costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0),
+    ...(covered.length > 0 ? { coveredUsdMicros: covered.reduce((sum, value) => sum + value, 0) } : {}),
+  };
+}
+
+/** Whether the report needs Tirion's hourly cost report: some Tirion run of the night recorded no cost. */
+export function needsTirionCostReport(events: readonly NightEvent[]): boolean {
+  return recordedCost(events) === undefined;
+}
+
+/** The arguments that ask Tirion for its hourly cost report of the workspace it runs in. */
+export const TIRION_COST_REPORT_ARGS = ['savings', '--scope', 'workspace', '--by', 'time', '--time-bucket', 'hourly', '--format', 'csv'] as const;
+
+function csvCells(line: string): string[] {
+  return trimEndWhere(line, (char) => char === '\r').split(',');
+}
+
+interface CostColumns {
+  at: number;
+  usd: number;
+}
+
+/** One row of the report: whether its hour is in the run, and its estimate (0 unpriced); undefined when unreadable. */
+function readBucket(cells: readonly string[], columns: CostColumns, firstHour: number, end: number): { inRun: boolean; micros: number } | undefined {
+  const bucket = Date.parse(cells[columns.at] ?? '');
+  if (Number.isNaN(bucket)) {
+    return undefined;
+  }
+  if (bucket < firstHour || bucket > end) {
+    return { inRun: false, micros: 0 };
+  }
+  const value = (cells[columns.usd] ?? '').trim();
+  const micros = value === '' || value === '-' ? 0 : Number(value);
+  return Number.isFinite(micros) ? { inRun: true, micros } : undefined;
+}
+
+/**
+ * Sums `estimated_usd_micros` of Tirion's hourly cost report (columns found by their header names) over the buckets
+ * from the hour the run started up to its end. Undefined when the report cannot be read or has no bucket in the run.
+ */
+export function sumHourlyCost(csv: string, start: number, end: number): number | undefined {
+  const [header, ...rows] = csv.split('\n').filter((line) => line.trim() !== '');
+  const names = header === undefined ? [] : csvCells(header).map((name) => name.trim());
+  const columns: CostColumns = { at: names.indexOf('bucket_start_at'), usd: names.indexOf('estimated_usd_micros') };
+  if (columns.at === -1 || columns.usd === -1) {
+    return undefined;
+  }
+  const firstHour = Math.floor(start / HOUR_MS) * HOUR_MS;
+  let total = 0;
+  let inRun = 0;
+  for (const row of rows) {
+    const bucket = readBucket(csvCells(row), columns, firstHour, end);
+    if (bucket === undefined) {
+      return undefined;
+    }
+    inRun += bucket.inRun ? 1 : 0;
+    total += bucket.micros;
+  }
+  return inRun > 0 ? total : undefined;
+}
+
+/** The subscription plan, named after the vendor of Tirion's model as the night recorded it. */
+export function planName(model: string | undefined): string {
+  const name = model?.toLowerCase() ?? '';
+  if (name.includes('claude')) {
+    return 'Claude plan';
+  }
+  return name.includes('gpt') ? 'ChatGPT plan' : 'subscription plan';
+}
+
+/** Tirion's model, as the night's last `tirion` event recorded it. */
+function tirionModelOf(events: readonly NightEvent[]): string | undefined {
+  const model = events.filter((event) => event.event === 'tirion' && typeof event.model === 'string').at(-1)?.model;
+  return typeof model === 'string' && model !== '' ? model : undefined;
+}
+
+/**
+ * What Tirion's work cost: the runs' recorded costs when every run has one; else Tirion's hourly cost report over the
+ * run's hours (approximate); else unknown. Never throws.
+ */
+export function tirionCost(events: readonly NightEvent[], costCsv: string | undefined, span: { start: number; end: number }): TirionCost {
+  const recorded = recordedCost(events);
+  if (recorded) {
+    const covered = (recorded.coveredUsdMicros ?? 0) > 0;
+    return { source: 'runs', ...recorded, approximate: false, ...(covered ? { plan: planName(tirionModelOf(events)) } : {}) };
+  }
+  const hourly = costCsv === undefined ? undefined : sumHourlyCost(costCsv, span.start, span.end);
+  return hourly === undefined ? { source: 'unknown', approximate: false } : { source: 'tirion-hourly', usdMicros: hourly, approximate: true };
+}
+
 /** A git remote's host and "owner/name"; undefined when the URL has neither. */
 export function parseRemote(url: string): { host: string; name: string } | undefined {
   const trimmed = trimEndWhere(url.trim(), (char) => char === '/').replace(/\.git$/, '');
@@ -674,7 +802,7 @@ function omegaTraces(events: readonly NightEvent[], omega: OmegaTraces | undefin
 }
 
 /** The Morning Ledger's content, from the ledger, the events and the lessons. */
-export function buildReport({ ledger, events, lessons, lines, now, repo, briefing, patches = {}, omega }: ReportInputs): ReportModel {
+export function buildReport({ ledger, events, lessons, lines, now, repo, briefing, patches = {}, omega, tirionCostCsv }: ReportInputs): ReportModel {
   const { start, end } = nightSpan(ledger, events);
   const merge = mergeTexts(ledger);
   const files = ledger.files.map((file) => reportFile(file, start, lines, merge));
@@ -700,6 +828,7 @@ export function buildReport({ ledger, events, lessons, lines, now, repo, briefin
     lessons: lessons.map(({ text, tags, learnedFrom, failedCheck, learnedAt }) => ({ text, tags, learnedFrom, failedCheck, learnedAt })),
     incidents: incidents(events),
     tirion: tirionUsage(events),
+    tirionCost: tirionCost(events, tirionCostCsv, { start, end }),
     sonar: sonarSummary(ledger),
     ...(briefing?.runId === ledger.run.id ? { briefing: { text: briefing.text, source: briefing.source } } : {}),
     omega: omegaTraces(events, omega),
@@ -791,8 +920,82 @@ export function statTiles(model: ReportModel): StatTile[] {
     { label: 'Lessons learned', value: formatNumber(model.lessons.length), note: 'kept in Omega memory' },
     { label: 'Restarts survived', value: formatNumber(model.restarts), note: 'resumed from checkpoints' },
     { label: 'Tirion runs', value: formatNumber(tirion.runs), note: `${tirion.migrations} migrations · ${tirion.attacks} attacks${tokens}` },
+    tirionCostTile(model.tirionCost),
     sonarTile(model.sonar),
   ];
+}
+
+const MICROS_PER_DOLLAR = 1_000_000;
+const LIST_PRICES = 'at API list prices';
+
+/** Whole dollars, as the reports state them; undefined when the cost is unknown. */
+export function tirionCostDollars(cost: TirionCost): number | undefined {
+  return cost.usdMicros === undefined ? undefined : Math.round(cost.usdMicros / MICROS_PER_DOLLAR);
+}
+
+function dollarsText(micros: number, approximate: boolean): string {
+  const dollars = Math.round(micros / MICROS_PER_DOLLAR);
+  if (dollars === 0 && micros > 0) {
+    return 'under $1';
+  }
+  return `${approximate ? '~' : ''}$${formatNumber(dollars)}`;
+}
+
+/** The cost in whole dollars: "~$356" when approximate, "$12", "under $1", or "not recorded". */
+export function tirionCostAmount(cost: TirionCost): string {
+  return cost.usdMicros === undefined ? 'not recorded' : dollarsText(cost.usdMicros, cost.approximate);
+}
+
+/** The receipt's label: "Tirion (Claude plan)" when a subscription plan covered it, else "Tirion". */
+export function tirionCostLabel(cost: TirionCost): string {
+  return cost.plan ? `Tirion (${cost.plan})` : 'Tirion';
+}
+
+/** How much of it the plan covered: "it" when all of it, else "$40 of it"; undefined when no plan covered any. */
+function coveredPart(cost: TirionCost): string | undefined {
+  if (!cost.plan || cost.usdMicros === undefined) {
+    return undefined;
+  }
+  const covered = cost.coveredUsdMicros ?? 0;
+  return covered >= cost.usdMicros ? 'it' : `${dollarsText(covered, cost.approximate)} of it`;
+}
+
+/** e.g. "covered by the Claude plan" or "$40 of it covered by the Claude plan"; undefined when nothing was covered. */
+function coveredText(cost: TirionCost): string | undefined {
+  const part = coveredPart(cost);
+  if (part === undefined) {
+    return undefined;
+  }
+  return part === 'it' ? `covered by the ${cost.plan}` : `${part} covered by the ${cost.plan}`;
+}
+
+/** The line under the Gazette's receipt, in the paper's voice. */
+export function tirionCostNote(cost: TirionCost): string {
+  if (cost.usdMicros === undefined) {
+    return 'Tirion did not record its cost for this run.';
+  }
+  const from = cost.source === 'tirion-hourly' ? ', from its hourly cost report for the night’s hours' : '';
+  const part = coveredPart(cost);
+  const covered = part === undefined ? '' : `; the ${cost.plan} covered ${part}`;
+  return `Tirion's own estimate ${LIST_PRICES}${from}${covered}.`;
+}
+
+/** The pull request's tally: "Tirion cost: ~$356 at API list prices, covered by the Claude plan". */
+export function tirionCostTally(cost: TirionCost): string {
+  if (cost.usdMicros === undefined) {
+    return 'Tirion cost: not recorded';
+  }
+  const covered = coveredText(cost);
+  return `Tirion cost: ${tirionCostAmount(cost)} ${LIST_PRICES}${covered === undefined ? '' : `, ${covered}`}`;
+}
+
+function tirionCostTile(cost: TirionCost): StatTile {
+  const label = 'Tirion cost';
+  if (cost.usdMicros === undefined) {
+    return { label, value: '–', note: 'not recorded: Tirion did not record its cost' };
+  }
+  const parts = [`Tirion's estimate ${LIST_PRICES}`, cost.source === 'tirion-hourly' ? 'from its hourly cost report' : undefined, coveredText(cost)];
+  return { label, value: tirionCostAmount(cost), note: parts.filter((part) => part !== undefined).join(' · ') };
 }
 
 function sonarTile(sonar: SonarSummary): StatTile {
